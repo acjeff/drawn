@@ -19,6 +19,9 @@ On the last screen, the keys follow Logic Pro's Musical Typing: `A W S E D F T G
 (A is C3), `Z` / `X` change octave, `C` / `V` velocity, `1` / `2` bend the pitch, `3`–`8` set modulation,
 and `Tab` holds sustain.
 
+On a phone or tablet, slide a thumb across the screen: left to right climbs a five-note scale over two octaves
+(major for warm results, minor for cool ones), higher up the screen is louder, and two thumbs play two notes.
+
 ## Running it locally
 
 The camera needs `localhost` or HTTPS. On Windows:

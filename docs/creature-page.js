@@ -484,7 +484,7 @@ function ensureSynth() {
   if (!synth) synth = VibeSynth.create(ac, patch);
   return synth;
 }
-function stopSynth() { down.clear(); if (synth) synth.close(); synth = null; patch = null; octave = 0; velocity = 100; const h = el('playhint'); if (h) h.classList.remove('on'); }
+function stopSynth() { down.clear(); touches.clear(); touchGlows.length = 0; if (synth) synth.close(); synth = null; patch = null; octave = 0; velocity = 100; const h = el('playhint'); if (h) h.classList.remove('on'); }
 // a quiet line above the buttons: the sound's name and how to play it; it briefly shows the octave or velocity
 // when those change
 {
@@ -492,19 +492,21 @@ function stopSynth() { down.clear(); if (synth) synth.close(); synth = null; pat
   st.textContent = `#playhint{margin:0 0 10px 2px;font:11px/1.5 Manrope,system-ui,sans-serif;letter-spacing:.06em;color:var(--quiet);display:none}
 #playhint.on{display:block}
 #playhint b{font-weight:500;color:var(--ink)}
-#playhint .kbd{opacity:.8}
-@media (hover:none) and (pointer:coarse){#playhint{display:none!important}}`;
+#playhint .kbd{opacity:.8}`;
   document.head.appendChild(st);
   const h = document.createElement('p'); h.id = 'playhint'; h.setAttribute('aria-live', 'polite');
   el('reveal').prepend(h);
 }
 let hintTimer = 0;
+// a phone or tablet with no keyboard to hand: say how to play it by touch instead
+const TOUCH_ONLY = matchMedia('(hover:none) and (pointer:coarse)').matches;
 function playHint(flash) {
   const h = el('playhint'); if (!h || !patch) return;
   h.replaceChildren();
   // (the sound has no name of its own: the result's number in the corner is its name)
   const k = document.createElement('span'); k.className = 'kbd';
-  k.textContent = flash ? flash.replace(/^ · /, '') : 'play it on the keys A S D F G H J K L (W E T Y U for sharps) · Z X octave';
+  k.textContent = flash ? flash.replace(/^ · /, '') : TOUCH_ONLY ? 'slide a thumb across the screen to play it · higher up is louder'
+    : 'play it on the keys A S D F G H J K L (W E T Y U for sharps) · Z X octave';
   h.append(k);
   h.classList.add('on');
   clearTimeout(hintTimer);
@@ -547,8 +549,77 @@ addEventListener('keyup', e => {
   else if (code === 'Tab') synth.sustain(false);
 });
 // let go of everything if the page loses the keyboard (otherwise a note would hang)
-addEventListener('blur', () => { down.clear(); if (synth) synth.allOff(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (synth) synth.allOff(); } });
+addEventListener('blur', () => { down.clear(); letGoTouches(); if (synth) synth.allOff(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); letGoTouches(); if (synth) synth.allOff(); } });
+
+// ---------- playing it by touch ----------
+// On a phone there are no keys, so the screen is the instrument: a thumb slid from left to right climbs a scale
+// (five notes to the octave, so nothing sounds wrong; major for warm results, minor for cool ones), low on the left
+// and high on the right; higher up the screen plays louder; two thumbs play two notes. A soft light follows each
+// thumb and stays a moment after it lifts.
+const TOUCH_ZONES = 11;   // a little over two octaves across the width
+const touches = new Map();   // pointer id -> {m, x, y, at}
+const touchGlows = [];        // where thumbs were and when they let go, to fade out
+function touchScale() { return profile && profile.Wm < 0.45 ? [0, 3, 5, 7, 10] : [0, 2, 4, 7, 9]; }
+function touchNote(x) {
+  const i = clamp(Math.floor(x / W * TOUCH_ZONES), 0, TOUCH_ZONES - 1), sc = touchScale();
+  return clamp(60 + octave * 12 + 12 * Math.floor(i / 5) + sc[i % 5], 0, 127);
+}
+const touchVel = y => clamp(Math.round(127 - (y / H) * 90), 30, 127);
+const heldByOther = (m, id) => { for (const [k, t] of touches) if (k !== id && t.m === m) return true; return false; };
+const keyHolds = m => { for (const v of down.values()) if (v === m) return true; return false; };
+function touchOff(id) {
+  const t = touches.get(id); if (!t) return;
+  touches.delete(id);
+  touchGlows.push({x: t.x, y: t.y, at: performance.now()});
+  if (synth && !heldByOther(t.m, id) && !keyHolds(t.m)) synth.noteOff(t.m);
+}
+function letGoTouches() { for (const id of [...touches.keys()]) touchOff(id); }
+const touchy = ev => ev.pointerType === 'touch' || ev.pointerType === 'pen';
+cv.addEventListener('pointerdown', ev => {
+  if (!touchy(ev) || !playing()) return;
+  ev.preventDefault();
+  try { cv.setPointerCapture(ev.pointerId); } catch (err) {}
+  const s = ensureSynth(); if (!s) return;
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, m = touchNote(x);
+  touches.set(ev.pointerId, {m, x, y, at: performance.now()});
+  if (!heldByOther(m, ev.pointerId)) s.noteOn(m, touchVel(y));
+});
+cv.addEventListener('pointermove', ev => {
+  const t = touches.get(ev.pointerId); if (!t) return;
+  const r = cv.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top, m = touchNote(x);
+  t.x = x; t.y = y;
+  if (m === t.m || !synth) return;
+  // into the next note: the old one lets go (unless another thumb is on it) and the new one sounds
+  const was = t.m; t.m = m; t.at = performance.now();
+  if (!heldByOther(was, ev.pointerId) && !keyHolds(was)) synth.noteOff(was);
+  if (!heldByOther(m, ev.pointerId)) synth.noteOn(m, touchVel(y));
+});
+const touchUp = ev => { if (touches.has(ev.pointerId)) { touchOff(ev.pointerId); if (ac && ac.state === 'suspended') ac.resume(); } };
+cv.addEventListener('pointerup', touchUp);
+cv.addEventListener('pointercancel', touchUp);
+cv.addEventListener('lostpointercapture', touchUp);
+// the light under each thumb: brightest just after it moves to a new note, a faint after-glow once it lifts
+function drawTouches(now) {
+  if (!touches.size && !touchGlows.length) return;
+  const R = Math.min(W, H) * 0.16;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  const glow = (x, y, a, rr) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+    g.addColorStop(0, `rgba(255,250,240,${0.45 * a})`); g.addColorStop(0.3, `rgba(255,245,230,${0.18 * a})`); g.addColorStop(1, 'rgba(255,245,230,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
+  };
+  for (const t of touches.values()) {
+    const fresh = Math.max(0, 1 - (now - t.at) / 350);
+    glow(t.x, t.y, 0.75 + 0.5 * fresh, R * (1 + 0.25 * fresh));
+  }
+  for (let i = touchGlows.length - 1; i >= 0; i--) {
+    const k = (now - touchGlows[i].at) / 900;
+    if (k >= 1) { touchGlows.splice(i, 1); continue; }
+    glow(touchGlows[i].x, touchGlows[i].y, 0.75 * (1 - k) * (1 - k), R * (1 + 0.4 * k));
+  }
+  ctx.restore();
+}
 
 // ---------- credits ----------
 // A quiet "photos" link beside the buttons; it opens a small list of the photographs this run showed, each with its
@@ -654,6 +725,7 @@ function draw(now) {
     if (art.hear) art.hear(synth && synth.listen ? synth.listen() : null);   // what is being played, as it sounds
     // the egg cracks open first (about a second); only then do the name and the taped picture come up
     world(now, VEIL * (1 - smooth(Math.min(1, t / 1.5))), smooth(Math.max(0, Math.min(1, (t - 1.6) / 2))));
+    drawTouches(now);
   }
 }
 
