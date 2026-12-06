@@ -27,6 +27,18 @@ in its local storage, and only which photos) and leans away from them, and each 
 matches rather than always the single best. Only small copies of the photos are fetched up front to choose from; the
 full-size ones come only once chosen.
 
+Beyond its own few hundred photos, it looks for more while you look. Partway through each set of four, the way your
+eyes are leaning becomes a few words (fog, mist, reflection; or lightning, surf, eruption; or macro, dewdrops) and
+it asks Wikimedia Commons for a random handful of photos with those words, from its Featured and Quality pictures
+(about half a million, checked for quality and licence by people there). Every third search looks away from your
+leaning instead, so the odd one out comes from somewhere new too. The photos that come back are measured, given
+moods from their titles and categories and their pixels, and join the pool, so each run finds its own way through far
+more photos than the page could carry. Photos of people, other people's art (paintings, statues, murals, posters),
+hurt or dead things, aircraft and weapons, and things that aren't scenes (maps, diagrams, documents) are left out by
+their titles and categories; with nobody checking each one first, an odd one can still slip through. The opening
+four are always from the page's own photos. Only the words are sent, as anyone searching Commons would send them;
+nothing about your eyes. If Commons is slow or unreachable, the run carries on with the page's own photos.
+
 Each sound is made one of three ways (classic waves, FM bells and keys, or tones built from their overtones such as
 reeds, organs and choirs) and has its own scale for playing by touch. Links made before this (`v=1`, `v=2`) keep the
 sound and light they always had.
@@ -34,7 +46,9 @@ sound and light they always had.
 No camera, or rather not? "Use the mouse instead" runs the same thing on the pointer: rest it on what you like.
 
 The camera is used only in your browser to follow your eyes (with [WebGazer](https://webgazer.cs.brown.edu/));
-nothing is recorded or sent anywhere. A result link holds everything needed to remake it, after the `#`.
+nothing is recorded or sent anywhere. A result link holds everything needed to remake it, after the `#`. Photos
+found on Commons during the run are named in the link by their Commons page number; opening the link asks Commons
+for their names and credits again.
 
 ## Playing the sound
 
@@ -67,8 +81,11 @@ The site is the `docs/` folder (GitHub Pages publishes it as it is; there is no 
 - `docs/world-photos.js`, `docs/more-photos.js`, `docs/extra-photos.js`, `docs/wide-photos.js`: the photographs
   (new ones go on the end of the list, so older result links still credit the right photos)
 - `docs/photo-meta.js`: zoom, night, motion and alive for the earlier photos (later ones carry their own)
+- `docs/live-photos.js`: finds more photos on Wikimedia Commons during a run, from the way the eyes lean, and reads
+  what their titles and categories say about them
 
 ## Photographs
 
 The photographs are from Wikimedia Commons and are loaded from there; each keeps its author and licence
 (CC BY, CC BY-SA, CC0 or public domain), listed in the photo files and shown under "photos" on the last screen.
+Photos found during a run are taken only under those same licences, and credited the same way.

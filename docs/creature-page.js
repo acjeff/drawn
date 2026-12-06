@@ -19,6 +19,11 @@ const pool = key => (PHOTOS[key] || CreatureArt.CHOICES[key].map(name => ({name,
 const ALL = ['sky', 'land', 'light', 'life', 'thing', 'colour', 'shape', 'eyes', 'line'].flatMap(pool)
   .concat((window.EXTRA_PHOTOS || []).map(p => Object.assign({}, p)))
   .concat((window.WIDE_PHOTOS || []).map(p => Object.assign({}, p)));
+// Live photos, found on Commons during the run (live-photos.js) and kept for as long as the page is open. They are
+// never in ALL, so ALL's numbering stays fixed; a link names them by their Commons page number instead.
+const LIVE = [], liveBy = new Map();   // src -> live photo
+const findPhoto = src => liveBy.get(src) || ALL.find(q => q.src === src);
+const knownTitles = new Set(ALL.filter(p => p.page).map(p => { try { return decodeURIComponent(p.page.split('/wiki/')[1] || '').replace(/_/g, ' '); } catch (err) { return ''; } }));
 // zoom, night, motion, alive (photo-meta.js); null for the plain tiles, which have no say
 const META_K = ['zoom', 'night', 'motion', 'alive'];
 const metaOf = p => p.abstract ? null : p.meta || (window.PHOTO_META || {})[p.name] || null;
@@ -121,8 +126,9 @@ function makePlan() {
 const PHOTO_N = new Set(ALL.filter(p => !p.abstract).map(p => p.src)).size;   // (a photo listed twice loads once)
 // the glimpse for this round, picked once enough pictures have been measured (or after a short wait regardless);
 // its pictures start coming at full size straight away
+// (and, a little while, for the live photos being looked for to arrive)
 function ensureGlimpse(r, waited) {
-  if (!plan[r] && (small.size >= Math.min(PHOTO_N, 60) || waited > 4000)) {
+  if (!plan[r] && (small.size >= Math.min(PHOTO_N, 60) || waited > 4000) && (!steering || waited > 2600)) {
     plan[r] = pickGlimpse(r);
     plan[r].opts.forEach(p => { if (!p.abstract) load(p); });
   }
@@ -192,7 +198,7 @@ function closeUps() {
   const fav = new Map();
   for (const {it, a, w} of attended()) if (!it.abstract) fav.set(it.src, (fav.get(it.src) || 0) + a * w);
   return [...fav.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5).flatMap(([src]) => {
-    const base = ALL.find(q => q.src === src), n = cropsMade.get(src) || 0;
+    const base = findPhoto(src), n = cropsMade.get(src) || 0;
     return !base || n >= 2 || !ready.has(src) ? [] : [Object.assign({}, base, {id: src + '#' + (n + 1), crop: {z: 1.8 + Math.random() * 0.5, fx: 0.15 + Math.random() * 0.7, fy: 0.15 + Math.random() * 0.7}})];
   });
 }
@@ -231,7 +237,8 @@ function opening(cands) {
     moodNorm = MOODS.map((_, k) => { const xs = ph.map(t => t[k]), m = xs.reduce((a, b) => a + b, 0) / xs.length; return [m, Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length) || 1]; });
   }
   const z = (t, k) => (t[k] - moodNorm[k][0]) / moodNorm[k][1];
-  const photos = cands.filter(p => !p.abstract), pool = photos.length >= 12 ? photos : cands, picked = [];
+  // (only the hand-tagged photos: the first question has to be asked the same way every time)
+  const photos = cands.filter(p => !p.abstract && !p.live), pool = photos.length >= 12 ? photos : cands.filter(p => !p.live), picked = [];
   for (const k of shuffle(OPENING.slice())) {
     const fit = p => { const t = tagsOf(p); return z(t, k) - 0.6 * Math.max(...OPENING.filter(j => j !== k).map(j => z(t, j))); };
     const best = pool.filter(p => !picked.some(o => o.src === p.src)).map(p => [p, fit(p) - 2.5 * staleness(p)]).sort((a, b) => b[1] - a[1]).slice(0, 7);
@@ -241,7 +248,7 @@ function opening(cands) {
   return picked;
 }
 function pickGlimpse(r) {
-  const left = ALL.filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || feats.has(p.src));
+  const left = ALL.concat(LIVE).filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || feats.has(p.src));
   const cands = (have.filter(p => !p.abstract).length >= 6 ? have : left).concat(r >= 4 ? closeUps() : []);
   if (r === 0) {
     const o = opening(cands);
@@ -259,8 +266,8 @@ function pickGlimpse(r) {
       if (picked.includes(p) || (p.abstract && picked.filter(o => o.abstract).length >= maxPlain)) continue;
       if (p.crop && (!near || picked.some(o => o.src === p.src) || picked.filter(o => o.crop).length >= 2)) continue;
       const v = vibe(p), d = aim ? vdist(v, aim) : 0, spread = pv.length ? Math.min(...pv.map(o => vdist(o, v))) : 1;
-      const s = near ? -d * (1 + 2 * focus) + spreadK * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + Math.random() * 0.15
-        : (T ? 0.6 * vdist(v, T) : 0) + spread + Math.random() * 0.3;
+      const s = near ? -d * (1 + 2 * focus) + spreadK * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + (p.live ? LIVE_PULL : 0) + Math.random() * 0.15
+        : (T ? 0.6 * vdist(v, T) : 0) + spread + (p.live ? LIVE_PULL : 0) + Math.random() * 0.3;
       scored.push([p, s - (p.crop ? 0 : 0.6 * staleness(p))]);
     }
     if (!scored.length) break;
@@ -274,6 +281,103 @@ function pickGlimpse(r) {
   }
   picked.forEach(p => { shown.add(p.src); if (p.crop) cropsMade.set(p.src, (cropsMade.get(p.src) || 0) + 1); });
   return {opts: shuffle(picked)};
+}
+
+// ---------- live photos ----------
+// After each glimpse, the way the eyes are heading becomes a few words to look for on Commons (live-photos.js); the
+// photos that come back are measured, given moods from their words and pixels, and join the pool for the next
+// glimpses. Usually towards the strongest leanings (one of the top few, so the words vary), and now and then away
+// from them, so the foils come from somewhere new too.
+const LIVE_PULL = 0.06;   // a slight lean towards the live photos, so the run keeps going somewhere new
+let steering = null;      // the search under way, if any
+const leans = [];         // what was looked for (testing)
+// The pixels' say in what a photo feels like, learned from the hand-tagged photos: a small linear fit from the
+// measures (light, colour, warmth, busyness, uprightness, contrast, highlights, shadows) to each mood and fact.
+const PX = f => [1, f.light, f.sat, f.warm, f.busy, f.vert, f.contrast, f.bright, f.dark, Math.min(1, (f.chroma || 0) * 3)];
+let pxModel = null;
+function fitPixels() {
+  const rows = [];
+  for (const p of ALL) {
+    if (p.abstract) continue;
+    const f = feats.get(p.src), m = metaOf(p);
+    if (f && f.contrast !== undefined && m) rows.push([PX(f), tagsOf(p).concat(m)]);
+  }
+  if (rows.length < 80) return null;
+  const k = 10, o = 10, A = Array.from({length: k}, (_, i) => Array.from({length: k}, (_, j) => i === j && i ? 1.5 : 0));
+  const B = Array.from({length: k}, () => new Array(o).fill(0));
+  for (const [x, y] of rows) for (let i = 0; i < k; i++) { for (let j = 0; j < k; j++) A[i][j] += x[i] * x[j]; for (let c = 0; c < o; c++) B[i][c] += x[i] * y[c]; }
+  for (let i = 0; i < k; i++) {   // (solved in place)
+    let piv = i; for (let r = i + 1; r < k; r++) if (Math.abs(A[r][i]) > Math.abs(A[piv][i])) piv = r;
+    [A[i], A[piv]] = [A[piv], A[i]]; [B[i], B[piv]] = [B[piv], B[i]];
+    const d = A[i][i] || 1e-9;
+    for (let j = 0; j < k; j++) A[i][j] /= d; for (let c = 0; c < o; c++) B[i][c] /= d;
+    for (let r = 0; r < k; r++) if (r !== i && A[r][i]) { const f = A[r][i]; for (let j = 0; j < k; j++) A[r][j] -= f * A[i][j]; for (let c = 0; c < o; c++) B[r][c] -= f * B[i][c]; }
+  }
+  return (pxModel = {W: B, n: rows.length});
+}
+const pxGuess = f => { const x = PX(f); return Array.from({length: 10}, (_, c) => clamp(x.reduce((s, v, i) => s + v * pxModel.W[i][c], 0), 0, 1)); };
+// a live photo's moods and facts: its words where it has them (surer the more of them there are), its pixels for
+// the rest
+function liveTags(c, f) {
+  const px = pxModel || fitPixels() ? pxGuess(f) : null, w = c.word;
+  const mix = (word, conf, guess, dflt) => { const base = guess === null ? dflt : guess; return clamp(word === null ? base : conf * word + (1 - conf) * base, 0, 1); };
+  const tags = MOODS.map((_, i) => Math.round(100 * mix(w.moods ? w.moods[i] : null, w.moodConf, px ? px[i] : null, 0.3)) / 100);
+  const meta = [0, 1, 2, 3].map(i => Math.round(100 * mix(w.meta[i], w.metaConf[i], px ? px[6 + i] : null, 0.5)) / 100);
+  const key = meta[3] > 0.6 ? 'life' : w.made ? 'thing' : meta[1] > 0.6 || tags[2] > 0.7 ? 'light' : w.sky ? 'sky' : 'land';
+  return {tags, meta, key};
+}
+function addLive(c) {
+  if (liveBy.has(c.src) || knownTitles.has(c.title)) return Promise.resolve();
+  return loadUrl(c.thumb).then(im => {
+    if (!im || liveBy.has(c.src)) return;
+    const f = measure(im);
+    if (!f || f.contrast < 0.05 || f.busy < 0.03) return;   // too flat to be a photograph of a scene
+    small.set(c.src, im); feats.set(c.src, f);
+    const t = liveTags(c, f);
+    const p = {key: t.key, name: c.name, src: c.src, page: c.page, by: c.by, license: c.license, tags: t.tags, meta: t.meta, live: c.pageid, words: c.word.hits};
+    LIVE.push(p); liveBy.set(p.src, p);
+  });
+}
+// where the eyes lean, against the hand-tagged photos as a whole (how far out, in spreads), for the moods and the
+// four facts
+let vStats = null;
+function vibeStats() {
+  if (vStats) return vStats;
+  const vs = ALL.filter(p => !p.abstract && feats.has(p.src)).map(vibe);
+  if (vs.length < 40) return null;
+  const m = vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0) / vs.length);
+  const s = m.map((mi, i) => Math.sqrt(vs.reduce((a, v) => a + (v[i] - mi) ** 2, 0) / vs.length) || 1);
+  return (vStats = {m, s});
+}
+function steerWords(away) {
+  const L = window.LivePhotos.LEANS, T = heading(), S = vibeStats();
+  let lean;
+  if (!T || !S) lean = shuffle(Object.keys(L))[0];
+  else {
+    const z = i => (T[i] - S.m[i]) / S.s[i], opts = MOODS.map((m, i) => [m, z(i)]);
+    ['Zm', 'Nt', 'Mo', 'Lv'].forEach((k, j) => { opts.push([k + 'Hi', z(12 + j)], [k + 'Lo', -z(12 + j)]); });
+    opts.sort((a, b) => b[1] - a[1]);
+    if (away) lean = shuffle(opts.filter(o => MOODS.includes(o[0])).slice(-3))[0][0];
+    else {
+      const top = opts.slice(0, 3), wts = top.map(o => Math.exp(1.5 * (o[1] - top[0][1])));
+      let u = Math.random() * wts.reduce((a, b) => a + b, 0); lean = top[0][0];
+      for (let i = 0; i < top.length; i++) { u -= wts[i]; if (u <= 0) { lean = top[i][0]; break; } }
+    }
+  }
+  return {lean, away: !!away, words: shuffle(L[lean].slice()).slice(0, 4)};
+}
+// look for the next live photos (r: the glimpse they are for; now: the glimpse still going on, if any, counted in);
+// every third one looks away from the leaning
+function steer(r, now) {
+  if (!window.LivePhotos || steering) return steering;
+  if (now) glimpses.push(now);
+  let s; try { s = steerWords(r > 0 && r % 3 === 0); } finally { if (now) glimpses.pop(); }
+  leans.push(Object.assign({r, got: 0}, s));
+  const before = LIVE.length;
+  const job = window.LivePhotos.search(s.words, knownTitles).then(cs => Promise.all(cs.map(addLive))).catch(() => {});
+  // (a slow photo is not waited for: whatever has arrived after a few seconds is what this search brought)
+  steering = Promise.race([job, new Promise(ok => setTimeout(ok, 4500))]).then(() => { leans[leans.length - 1].got = LIVE.length - before; steering = null; });
+  return steering;
 }
 
 // What a photograph is like, from a tiny copy of it: how light, how colourful, which way its colour leans,
@@ -298,8 +402,13 @@ function measure(im) {
     }
     for (let y = 0; y < 31; y++) for (let x = 0; x < 47; x++) { const i = y * 48 + x; gx += Math.abs(lum[i + 1] - lum[i]); gy += Math.abs(lum[i + 48] - lum[i]); }
     const cols = hb.filter(s => s[0] / n > 0.0015).sort((a, b) => b[0] - a[0]).slice(0, 3).map(s => ({w: s[0] / n, rgb: [s[1] / s[0], s[2] / s[0], s[3] / s[0]]}));
+    // (for working out what an untagged photo feels like: how much light and dark differ, and how much of it is
+    // bright and how much deep shadow)
+    let lm = 0; for (let i = 0; i < n; i++) lm += lum[i]; lm /= n;
+    let lv = 0, br = 0, dk = 0; for (let i = 0; i < n; i++) { lv += (lum[i] - lm) ** 2; if (lum[i] > 0.72) br++; if (lum[i] < 0.18) dk++; }
     return {light: L / n, sat: Sa / n, hue: hx || hy ? (Math.atan2(hy, hx) * 180 / Math.PI + 360) % 360 : null, chroma: Math.hypot(hx, hy) / n,
-      warm: warm + cool > 0.5 ? warm / (warm + cool) : 0.5, busy: clamp((gx + gy) / n / 0.12, 0, 1), vert: gx / (gx + gy || 1), cols};
+      warm: warm + cool > 0.5 ? warm / (warm + cool) : 0.5, busy: clamp((gx + gy) / n / 0.12, 0, 1), vert: gx / (gx + gy || 1), cols,
+      contrast: Math.sqrt(lv / n), bright: br / n, dark: dk / n};
   } catch (err) { return null; }   // a picture the page may not read: it still counts, just without features
 }
 // The plain ones: colours say only colour; shapes, dots and lines say only how busy and how upright.
@@ -355,12 +464,19 @@ function startShow(now) {
   remember(plan[round].opts);
   setPhase('show');
 }
-function endShow(now) {
+// the glimpse as it stands (all of it, at the end)
+function snapshot() {
   const s = show;
-  glimpses.push({items: [0, 1, 2, 3].map(q => plan[round].opts[s.layout[q]]), dwell: s.dwell.slice(), visits: s.visits.slice(),
-    firstQ: s.firstQ, firstAt: s.firstAt, switches: s.switches, edge: s.seen ? s.edge / s.seen : 0, seen: s.seen});
+  return {items: [0, 1, 2, 3].map(q => plan[round].opts[s.layout[q]]), dwell: s.dwell.slice(), visits: s.visits.slice(),
+    firstQ: s.firstQ, firstAt: s.firstAt, switches: s.switches, edge: s.seen ? s.edge / s.seen : 0, seen: s.seen};
+}
+function endShow(now) {
+  glimpses.push(snapshot());
   chime(round);
   takeIn();
+  // the next four are picked straight away, so their full-size pictures can come while this one fades (from the
+  // live photos that have arrived: any still on their way join the glimpse after)
+  if (round < GLIMPSES - 1) ensureGlimpse(round + 1, Infinity);
   setPhase('fade');
 }
 // The light takes in the glimpse that just ended: each quarter's own colours, by how much the eyes stayed there,
@@ -389,6 +505,9 @@ function tickRounds(now, dt) {
   } else if (phase === 'show') {
     if (place.bad) { phaseAt += dt * 1000; show.born += dt * 1000; show.cur = -1; return; }   // paused until the face is back
     if (age > GLIMPSE) { endShow(now); return; }
+    // live photos for the next glimpse, looked for from the way the eyes lean so far (this glimpse included, as far
+    // as it has gone), early enough to have arrived when it ends
+    if (!show.steered && age > 1200 && round < GLIMPSES - 1) { show.steered = true; steer(round + 1, snapshot()); }
     if (age < 150 || !ptr.in) { show.cur = -1; return; }
     const q = quadOf(ptr.x, ptr.y);
     if (q !== show.cur) {
@@ -509,7 +628,7 @@ function withSeed(seed, fn) {
 function shownPhotos() {
   if (sharedPhotos) return sharedPhotos;
   const seen = new Map();
-  for (const r of plan) if (r) for (const o of r.opts) if (!o.abstract && !seen.has(o.src)) { const q = ALL.find(x => x.src === o.src); if (q) seen.set(o.src, q); }
+  for (const r of plan) if (r) for (const o of r.opts) if (!o.abstract && !seen.has(o.src)) { const q = findPhoto(o.src); if (q) seen.set(o.src, q); }
   return [...seen.values()];
 }
 function resultLink() {
@@ -517,7 +636,8 @@ function resultLink() {
   const parts = ['v=' + resultV, 'seed=' + resultSeed.toString(36),
     'p=' + PK.map(k => k + Math.round(p[k] * 100)).join('.'),
     'c=' + p.palette.map(c => [c.h, Math.round(c.s * 100), Math.round(c.l * 100), Math.round(c.w * 100)].join('.')).join('~'),
-    'ph=' + shownPhotos().map(q => ALL.indexOf(q).toString(36)).join('.')];
+    // (a live photo by its Commons page number, after a _)
+    'ph=' + shownPhotos().map(q => q.live ? '_' + q.live.toString(36) : ALL.indexOf(q).toString(36)).join('.')];
   return location.origin + location.pathname + '#' + parts.join('&');
 }
 function readLink(hash) {
@@ -530,12 +650,22 @@ function readLink(hash) {
   p.palette = (q.c || '').split('~').filter(Boolean).slice(0, 4).map(s => { const [h, sa, l, w] = s.split('.').map(Number); return {h: ((h % 360) + 360) % 360, s: clamp(sa / 100, 0, 1), l: clamp(l / 100, 0, 1), w: clamp(w / 100, 0, 1)}; })
     .filter(c => [c.h, c.s, c.l, c.w].every(isFinite));
   p.hue = p.palette.length ? p.palette[0].h : null;
-  const photos = (q.ph || '').split('.').filter(Boolean).map(s => ALL[parseInt(s, 36)]).filter(x => x && !x.abstract);
+  // (live photos only by number for now: their names and credits are asked of Commons once the result is open)
+  const photos = (q.ph || '').split('.').filter(Boolean).map(s => {
+    if (s[0] !== '_') return ALL[parseInt(s, 36)];
+    const id = parseInt(s.slice(1), 36);
+    return id > 0 ? {live: id, name: 'Wikimedia Commons photo ' + id, page: 'https://commons.wikimedia.org/?curid=' + id, by: '', license: ''} : null;
+  }).filter(x => x && !x.abstract);
   return {p, seed: parseInt(q.seed || '0', 36) >>> 0, photos, ver};
 }
 // opened from a link: straight to that result, no camera, no rounds
 function openShared(r) {
   sharedPhotos = r.photos;
+  const ids = r.photos.filter(p => p.live && !p.src).map(p => p.live);
+  if (ids.length && window.LivePhotos) window.LivePhotos.credits(ids).then(got => {
+    for (const p of r.photos) { const c = p.live && got.get(p.live); if (c) Object.assign(p, {name: c.name, page: c.page, by: c.by, license: c.license, src: c.src}); }
+    const box = el('credits'); if (box && box.classList.contains('on')) showCredits(true);
+  });
   el('intro').style.display = 'none';
   el('again').textContent = 'Make your own';
   startReveal(r);
@@ -775,7 +905,7 @@ function showCredits(on) {
   const box = el('credits'), btn = el('creditsBtn');
   if (!box) return;
   if (on) {
-    const seen = new Map(shownPhotos().map(p => [p.src, p]));
+    const seen = new Map(shownPhotos().map(p => [p.src || 'live:' + p.live, p]));
     box.replaceChildren();
     const head = document.createElement('p'); head.textContent = 'Photographs from Wikimedia Commons'; box.appendChild(head);
     const ol = document.createElement('ol');
@@ -1183,16 +1313,18 @@ setInterval(() => {
   if (mode === 'gaze' && phase !== 'reveal') { readEyes(now); watchPlace(now); tickCalib(now, dt); }
 }, 20);
 // testing only: the state of things, and the reading a given set of glimpses would give
-window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats});
+window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats, LIVE, leans, pxModel});
 // testing only: a pretend viewer. appeal(item, {tags, f}) says how much a picture draws them; their eyes share each
 // glimpse out by that (sharper with focus), and the run is picked and read exactly as a real one would be.
 // back: how often the pretend eyes come back to a picture; keep: remember what it showed, as a real run does
-window.drawnSim = async (appeal, focus = 4, back = 0, keep = false) => {
+// live: look for live photos between glimpses, as a real run does (waiting for each search, as a real run nearly does)
+window.drawnSim = async (appeal, focus = 4, back = 0, keep = false, live = false) => {
   const t0 = performance.now();
   while (feats.size - ALL.filter(p => p.abstract).length < PHOTO_N && performance.now() - t0 < 30000) await new Promise(ok => setTimeout(ok, 200));
   const keepPlan = plan, keepG = glimpses, keepShown = new Set(shown), keepCrops = new Map(cropsMade);
   plan = []; glimpses = []; shown.clear(); cropsMade.clear();
   for (let r = 0; r < GLIMPSES; r++) {
+    if (live && r > 0) await steer(r);
     plan[r] = pickGlimpse(r);
     if (keep) remember(plan[r].opts);
     const items = plan[r].opts, ap = items.map(it => appeal(it, {tags: Object.fromEntries(MOODS.map((m, i) => [m, tagsOf(it)[i]])), f: feats.get(it.src) || {}}));
@@ -1201,7 +1333,7 @@ window.drawnSim = async (appeal, focus = 4, back = 0, keep = false) => {
     const visits = dwell.map(d => d > 0.2 ? 1 + (Math.random() < back * Math.min(1, d) ? 1 + (Math.random() < back * 0.5 ? 1 : 0) : 0) : 0);
     glimpses.push({items, dwell, visits, firstQ, firstAt: 420, switches: 3, edge: 0.4, seen: 3.3});
   }
-  const p = readProfile(), out = {rounds: plan.map(r => r.opts.map(o => o.name + (o.crop ? '*' : ''))), p, design: designFor(p), plan, glimpses};
+  const p = readProfile(), out = {rounds: plan.map(r => r.opts.map(o => (o.live ? '° ' : '') + o.name + (o.crop ? '*' : ''))), p, design: designFor(p), plan, glimpses};
   plan = keepPlan; glimpses = keepG; shown.clear(); keepShown.forEach(s => shown.add(s));
   cropsMade.clear(); keepCrops.forEach((v, k) => cropsMade.set(k, v));
   return out;
