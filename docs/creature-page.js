@@ -594,9 +594,6 @@ function showCredits(on) {
   box.classList.toggle('on', on);
   btn.setAttribute('aria-expanded', String(on));
 }
-const NAME = () => 'drawn-' + resultSeed + '.png';
-const shot = () => new Promise((ok, fail) => { try { cv.toBlob(b => b ? ok(b) : fail(new Error('empty')), 'image/png'); } catch (err) { fail(err); } });
-function download(b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = NAME(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 // sharing is a link to this exact result (see "a result as a link"), not a picture of it: the share sheet where the
 // device has one, otherwise the link is copied
 el('share').hidden = false;
@@ -611,7 +608,6 @@ el('share').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(url); say('Link copied'); }
   catch (err) { window.prompt('Copy this link:', url); }
 });
-el('save').addEventListener('click', () => shot().then(download, () => { el('save').textContent = 'Could not save'; }));
 
 // ---------- drawing ----------
 function draw(now) {
