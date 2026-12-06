@@ -17,6 +17,16 @@ other; roaming blends motions and turns each note into a small chord; coming bac
 pulse to the sound. The same habits steer which pictures come next: settled eyes are taken further into what they
 chose, roaming eyes keep a wider spread and can follow two threads at once.
 
+Each photo also carries how near or far it is, night or day, still or moving, and whether something living is in it.
+Those steer the next pictures and nudge the result: close-ups make an enveloping light and a dry, near sound, vast
+views a small far light in a big room, night a darker, longer sound, motion a quicker one, living things a softer
+light and a breathing, wavering sound.
+
+To keep runs from repeating, the browser remembers which photos it showed in the last few days (only in this browser,
+in its local storage, and only which photos) and leans away from them, and each pick is drawn from a few of the best
+matches rather than always the single best. Only small copies of the photos are fetched up front to choose from; the
+full-size ones come only once chosen.
+
 Each sound is made one of three ways (classic waves, FM bells and keys, or tones built from their overtones such as
 reeds, organs and choirs) and has its own scale for playing by touch. Links made before this (`v=1`, `v=2`) keep the
 sound and light they always had.
@@ -54,8 +64,9 @@ The site is the `docs/` folder (GitHub Pages publishes it as it is; there is no 
 - `docs/aura-art.js`: the moving light (one WebGL shader)
 - `docs/synth.js`: the synthesiser
 - `docs/creature-art.js`: draws the plain shape and colour pictures in the rounds
-- `docs/world-photos.js`, `docs/more-photos.js`, `docs/extra-photos.js`: the photographs (new ones go on the end
-  of the list, so older result links still credit the right photos)
+- `docs/world-photos.js`, `docs/more-photos.js`, `docs/extra-photos.js`, `docs/wide-photos.js`: the photographs
+  (new ones go on the end of the list, so older result links still credit the right photos)
+- `docs/photo-meta.js`: zoom, night, motion and alive for the earlier photos (later ones carry their own)
 
 ## Photographs
 

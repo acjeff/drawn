@@ -36,6 +36,13 @@ const FORM_MOODS = {
   haze:    {Gl: 0.6, Cl: 0.5, Cm: 0.4, L: -0.4}
 };
 const FORM_KEYS = Object.keys(FORM_MOODS), V1_KEYS = FORM_KEYS.slice(0, 6);
+// (links v=4) what the pictures were of also leans the choice: close-ups (Zm low) toward an orb, vast views toward
+// veils and haze, moving things toward ribbons and streaks, night toward rims, streaks and haze, living things
+// toward a gathering swarm and away from hard facets
+const FORM_V4 = {
+  orb: {Zm: -0.3}, ribbons: {Mo: 0.35, Lv: 0.2}, rim: {Nt: 0.3}, veil: {Zm: 0.3, Mo: -0.2}, gather: {Lv: 0.45},
+  echo: {Mo: -0.2}, facets: {Lv: -0.35}, streaks: {Mo: 0.5, Nt: 0.3}, haze: {Zm: 0.4, Nt: 0.3}
+};
 const NOUN = {orb: ['bloom', 'pearl', 'lantern'], ribbons: ['tide', 'chorus', 'current'], rim: ['halo', 'threshold', 'rim'],
   veil: ['veil', 'weather', 'drift'], gather: ['gathering', 'swarm', 'flock'], echo: ['echo', 'ripple', 'pulse'],
   facets: ['mosaic', 'lattice', 'facet'], streaks: ['rush', 'trail', 'streak'], haze: ['haze', 'nebula', 'dust']};
@@ -58,10 +65,11 @@ const lean = (h, w) => { const tgt = w > 0 ? 30 : 215, d = ((tgt - h + 540) % 36
 // ver: the link version it is made for. Version 1 links keep the first six motions and the narrower colours, so
 // a link made before the change still opens as the same piece.
 // Version 3 links also read Fx (lingering on one picture rather than roaming) and Rt (coming back to pictures).
-function design(p, rand = Math.random, ver = 3) {
+function design(p, rand = Math.random, ver = 4) {
   const v = k => p[k] === undefined ? 0.5 : p[k], c = k => v(k) - 0.5, c01 = x => clamp(x, 0, 1);
   // which motions
-  const score = (ver >= 2 ? FORM_KEYS : V1_KEYS).map(f => [f, Object.entries(FORM_MOODS[f]).reduce((s, [k, wt]) => s + wt * c(k), 0) + rand() * 0.03]).sort((a, b) => b[1] - a[1]);
+  const score = (ver >= 2 ? FORM_KEYS : V1_KEYS).map(f => [f, Object.entries(FORM_MOODS[f]).reduce((s, [k, wt]) => s + wt * c(k), 0) + rand() * 0.03
+    + (ver >= 4 ? Object.entries(FORM_V4[f]).reduce((s, [k, wt]) => s + wt * c(k), 0) : 0)]).sort((a, b) => b[1] - a[1]);
   const w = {}; FORM_KEYS.forEach(f => { w[f] = 0; });
   w[score[0][0]] = 1;
   w[score[1][0]] = clamp(0.75 - (score[0][1] - score[1][1]) * 4, 0.1, 0.7);
@@ -98,7 +106,7 @@ function design(p, rand = Math.random, ver = 3) {
   }
   const h0 = pal.length ? pal[0].h : 215;
   // the ground: deep and dark mostly; light, calm leanings (fog, clouds, ice) get a pale ground instead
-  const light = v('L') > 0.72 || (v('Cm') > 0.68 && v('L') > 0.6) ? 1 : 0;
+  const light = v('L') > 0.72 || (v('Cm') > 0.68 && v('L') > 0.6) || (ver >= 4 && v('Nt') < 0.3 && v('L') > 0.58) ? 1 : 0;
   const bg = light ? hslRgb(h0 + 20, 0.22, 0.93) : hslRgb(h0 + (v('Wm') > 0.5 ? -25 : 25), 0.45, 0.025 + 0.05 * v('L'));
   // geometric things fold it into a mirror, and more strongly into a kaleidoscope
   const fold = c('Ge') * 1.2 + (rand() - 0.5) * 0.06;
@@ -115,6 +123,14 @@ function design(p, rand = Math.random, ver = 3) {
     sharp: lerp(0.12, 1, c01(0.5 + c('Ch') * 0.6 + c('Ge') * 0.7 - c('Fl') * 0.4 - c('Cm') * 0.3 + c('Ag') * 0.3 + (ver >= 3 ? c('Fx') * 0.5 : 0))),
     seed: rand() * 100
   };
+  if (ver >= 4) {
+    // close-ups come up close and fill the screen, vast views stay small and far; moving things move faster and
+    // wilder; living things soften
+    P.scale = clamp(P.scale - c('Zm') * 0.45, 0.6, 1.4);
+    P.speed = clamp(P.speed * (1 + c('Mo') * 0.9), 0.18, 1.7);
+    P.turb = clamp(P.turb + c('Mo') * 0.4, 0.04, 1);
+    P.sharp = clamp(P.sharp - c('Lv') * 0.4, 0.1, 1);
+  }
   const pace = P.speed < 0.55 ? 'a slow' : P.speed > 1 ? (P.turb > 0.6 ? 'a restless' : 'a quick') : P.turb > 0.65 ? 'a wild' : 'a quiet';
   const noun = NOUN[lead][(rand() * 3) | 0];
   P.title = pace + ' ' + noun + ' of ' + names[0] + (names[1] && names[1] !== names[0] ? ' and ' + names[1] : '');

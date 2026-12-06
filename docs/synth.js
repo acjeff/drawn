@@ -15,7 +15,7 @@ const MOOD_WORD = {Cm: 'hushed', Ch: 'jagged', Gl: 'glass', Fl: 'drifting', Cl: 
 // ver: the result link's version. Links before v=3 keep exactly the sound they always had (design2); v=3 results get
 // design3, which reaches much further. rand: the result's own dice (seeded by the page), for the few choices the
 // reading leaves open.
-function design(p, ver = 3, rand = Math.random) { return ver >= 3 ? design3(p, rand) : design2(p); }
+function design(p, ver = 4, rand = Math.random) { return ver >= 3 ? design3(p, rand, ver) : design2(p); }
 
 function design2(p) {
   // each leaning, softened, so a strong one shapes the sound without pinning every setting to its limit
@@ -84,7 +84,7 @@ const SCALES = {
   Ge: [[0, 2, 5, 7, 9], [0, 2, 3, 7, 8]]           // yo / hirajoshi
 };
 const STACKS = {Cm: [7], Ch: [7], Gl: [12, 19], Fl: [5, 10], Cl: [12], Ge: [7, 12]};
-function design3(p, rand) {
+function design3(p, rand, ver = 3) {
   const v = k => p && p[k] !== undefined ? p[k] : 0.5, c = k => v(k) - 0.5, c01 = x => clamp(x, 0, 1), pos = k => Math.max(0, c(k));
   const r = () => rand() - 0.5;
   // the moods ranked (a pinch of dice breaks near-ties); the leading one sets the scale, the stack and the name
@@ -162,6 +162,22 @@ function design3(p, rand) {
       return Math.round(a * 1000) / 1000;
     });
     P.unison = c('Fl') > 0.15 ? 3 : 1; P.spread = Math.min(P.spread, 12);
+  }
+  if (ver >= 4) {
+    // (links v=4) what the pictures were of: vast views make a big far room and close-ups a dry, near sound; night
+    // makes it darker and longer; moving things quicker (faster wobble, quicker pulse, sharper start); living things
+    // breathe and waver
+    const zm = c('Zm'), nt = c('Nt'), mo = c('Mo'), lv = c('Lv');
+    P.room = clamp(P.room + (zm * 0.5 + nt * 0.25) * 0.6, 0, 0.7);
+    P.roomSize = clamp(P.roomSize * (1 + zm * 0.9), 0.5, 7.5);
+    P.cutoff = clamp(P.cutoff * Math.pow(2, -nt * 1.4), 250, 11000);
+    P.release = clamp(P.release * (1 + nt * 0.8 - mo * 0.6), 0.05, 5.5);
+    P.attack = clamp(P.attack * (1 - mo * 1.2), 0.002, 2);
+    P.lfoRate = clamp(P.lfoRate * (1 + mo * 1.1), 0.1, 9);
+    P.gateRate = clamp(P.gateRate * (1 + mo * 0.8), 1, 10);
+    P.vibrato = clamp(P.vibrato + lv * 16, 0, 26);
+    P.breath = c01(P.breath + lv * 0.25 + zm * 0.1);
+    P.breathQ = P.breathQ || 10;
   }
   // short, single, unsaturated sounds carry less energy than held, driven, doubled ones: even them out
   P.level = clamp(1.6 - 0.7 * P.sustain - 0.5 * P.drive + (P.unison === 1 ? 0.3 : 0) + 0.6 * Math.min(P.attack, 1) + (P.cutoff < 1200 ? 0.3 : 0)

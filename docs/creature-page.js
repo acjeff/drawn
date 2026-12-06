@@ -17,7 +17,11 @@ const pool = key => (PHOTOS[key] || CreatureArt.CHOICES[key].map(name => ({name,
   .map(p => Object.assign({key}, p));
 // photos added later (extra-photos.js) go on the end, so every older picture keeps its number (links use them)
 const ALL = ['sky', 'land', 'light', 'life', 'thing', 'colour', 'shape', 'eyes', 'line'].flatMap(pool)
-  .concat((window.EXTRA_PHOTOS || []).map(p => Object.assign({}, p)));
+  .concat((window.EXTRA_PHOTOS || []).map(p => Object.assign({}, p)))
+  .concat((window.WIDE_PHOTOS || []).map(p => Object.assign({}, p)));
+// zoom, night, motion, alive (photo-meta.js); null for the plain tiles, which have no say
+const META_K = ['zoom', 'night', 'motion', 'alive'];
+const metaOf = p => p.abstract ? null : p.meta || (window.PHOTO_META || {})[p.name] || null;
 
 // ---------- what each picture feels like ----------
 // Hand-tagged, 0..1: calm, charged, glowing, flowing, clustered, geometric. Together with what the pixels say
@@ -46,13 +50,16 @@ function tagsOf(p) {
   if (p.key === 'colour') { const c = CreatureArt.hsl(CreatureArt.COLOUR[p.name].fill); return [c.l > .65 ? .7 : .4, c.s > .6 && (c.h < 70 || c.h > 300) ? .5 : .2, .3, .1, 0, .3]; }
   return (TILE_TAGS[p.key] || {})[p.name] || [.5, .3, .2, .2, .2, .3];
 }
-// the vibe as one list of numbers: the six moods, then light/colourful/warm/busy, then its colour as a point on a wheel
-const VW = [1, 1, 1, 1, 1, 1, .55, .55, .55, .55, .7, .7];
+// the vibe as one list of numbers: the six moods, then light/colourful/warm/busy, then its colour as a point on a
+// wheel, then how near or far, night or day, still or moving and living or not it is
+const VW = [1, 1, 1, 1, 1, 1, .55, .55, .55, .55, .7, .7, .5, .5, .5, .5];
 function vibe(p) {
   const f = feats.get(p.src) || {}, v = tagsOf(p).slice(), n = x => x === null || x === undefined ? .5 : x;
   v.push(n(f.light), n(f.sat), n(f.warm), n(f.busy));
   const hc = f.hue === null || f.hue === undefined ? 0 : Math.min(1, (f.chroma || 0) * 3) * .5;
   v.push(hc * Math.cos(f.hue * Math.PI / 180 || 0), hc * Math.sin(f.hue * Math.PI / 180 || 0));
+  const m = metaOf(p) || [];
+  for (let i = 0; i < 4; i++) v.push(n(m[i]));
   return v;
 }
 const vdist = (a, b) => Math.sqrt(a.reduce((s, x, i) => s + VW[i] * (x - b[i]) ** 2, 0));
@@ -73,7 +80,7 @@ const DOTRGB = (h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',
 // what the eyes make: a creature (creature-art.js) or, with <html data-art="aura">, a field of light (aura-art.js)
 const ENGINE = document.documentElement.dataset.art === 'aura' ? window.AuraArt : window.CreatureArt;
 // ver: the link version the result belongs to (see "a result as a link"); older links keep the older way of designing
-const LINK_V = 3;
+const LINK_V = 4;
 const designFor = (p, ver = LINK_V) => ENGINE.design ? ENGINE.design(p, Math.random, ver) : ENGINE.fromProfile(p);
 const newArt = () => { const a = ENGINE.create({sound: sfx, style: STYLE}); if (a.setPage) a.setPage(BGRGB.split(',').map(v => v / 255)); return a; };
 let plan = [], round = 0, glimpses = [], profile = null, art = newArt(), show = null, calib = null, cameraOn = false;
@@ -85,32 +92,44 @@ function setPhase(p) { phase = p; phaseAt = performance.now(); document.body.cla
 
 // ---------- images ----------
 const cache = new Map();
-function load(photo) {
-  if (!cache.has(photo.src)) cache.set(photo.src, new Promise(ok => {
+function loadUrl(url) {
+  if (!cache.has(url)) cache.set(url, new Promise(ok => {
     const im = new Image(); im.crossOrigin = 'anonymous';
     im.onload = () => ok(im); im.onerror = () => ok(null);
-    im.src = photo.src;
+    im.src = url;
   }));
-  return cache.get(photo.src);
+  return cache.get(url);
 }
-const ready = new Map();   // src -> loaded image, filled as they arrive
+// Every picture is measured up front from a small copy (Wikimedia's 330 px thumbnail), which is all choosing needs;
+// the full-size picture is only fetched once it has been chosen for a glimpse, so a run downloads the three dozen
+// pictures it shows rather than all of them.
+const thumbUrl = src => src.replace(/\/\d+px-([^/]+)$/, '/330px-$1');
+const ready = new Map();   // src -> the full-size image, once chosen and arrived
+const small = new Map();   // src -> the small copy (shown instead if the full one is slow to come)
 const feats = new Map();   // src -> what the picture is like: light, sat, hue, chroma, warm, busy, vert (null where it has no say)
-// Every picture is fetched and measured up front; each glimpse is only chosen when its turn comes.
+function load(photo) {   // the full-size picture
+  return loadUrl(photo.src).then(im => { if (im) ready.set(photo.src, im); return im; });
+}
 const shown = new Set();
 function makePlan() {
   plan = []; shown.clear(); cropsMade.clear();
   for (const p of ALL) {
     if (p.abstract) feats.set(p.src, tileFeat(p));
-    else load(p).then(im => { if (im) { ready.set(p.src, im); if (!feats.has(p.src)) feats.set(p.src, measure(im)); } });
+    else if (!small.has(p.src)) loadUrl(thumbUrl(p.src)).then(im => { if (im) { small.set(p.src, im); if (!feats.has(p.src)) feats.set(p.src, measure(im)); } });
   }
 }
 const PHOTO_N = new Set(ALL.filter(p => !p.abstract).map(p => p.src)).size;   // (a photo listed twice loads once)
-// the glimpse for this round, picked once enough pictures have arrived (or after a short wait regardless)
+// the glimpse for this round, picked once enough pictures have been measured (or after a short wait regardless);
+// its pictures start coming at full size straight away
 function ensureGlimpse(r, waited) {
-  if (!plan[r] && (ready.size >= Math.min(PHOTO_N, 20) || waited > 4000)) plan[r] = pickGlimpse(r);
+  if (!plan[r] && (small.size >= Math.min(PHOTO_N, 60) || waited > 4000)) {
+    plan[r] = pickGlimpse(r);
+    plan[r].opts.forEach(p => { if (!p.abstract) load(p); });
+  }
   return !!plan[r];
 }
-function roundReady(r) { return !!plan[r] && plan[r].opts.every(p => p.abstract || ready.has(p.src)); }
+// ready when its pictures have come at full size (or, if they are slow, after a while with the small copies)
+function roundReady(r, waited = 0) { return !!plan[r] && plan[r].opts.every(p => p.abstract || ready.has(p.src) || (waited > 3500 && small.has(p.src))); }
 
 // How one glimpse shared out the eyes' attention: by time spent, with a bonus for the quarter looked at first
 // (the glance before thinking) and for each time the eyes came back to a picture after leaving it (being drawn back
@@ -186,6 +205,23 @@ function closeUps() {
 // and can be compared. Which picture stands for each kind is drawn fresh every time, from the few that fit it best,
 // so no two runs open on the same four photos.
 const OPENING = [0, 1, 2, 5];   // Cm, Ch, Gl, Ge in MOODS
+// Photos this browser has shown lately are less likely to come up again (fading over a few days). Only which photos
+// were shown is kept, only in this browser (localStorage), and never anything about the eyes.
+const RECENT_KEY = 'drawn.recent', RECENT_DAYS = 4;
+let recent = null;
+function recentMap() {
+  if (recent) return recent;
+  try { recent = JSON.parse(localStorage.getItem(RECENT_KEY) || '{}') || {}; } catch (err) { recent = {}; }
+  return recent;
+}
+function remember(ps) {
+  const R = recentMap(), now = Date.now();
+  for (const p of ps) if (!p.abstract) R[p.src] = now;
+  for (const [k, t] of Object.entries(R)) if (now - t > RECENT_DAYS * 864e5) delete R[k];
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(R)); } catch (err) {}
+}
+// 1 for a photo shown a moment ago, fading to 0 over the days
+const staleness = p => { if (p.abstract) return 0; const t = recentMap()[p.src]; return t ? Math.max(0, 1 - (Date.now() - t) / (RECENT_DAYS * 864e5)) : 0; };
 // (each mood measured against how common it is among all the photos, since most photos are a little calm, say,
 // and few are very geometric)
 let moodNorm = null;
@@ -198,14 +234,14 @@ function opening(cands) {
   const photos = cands.filter(p => !p.abstract), pool = photos.length >= 12 ? photos : cands, picked = [];
   for (const k of shuffle(OPENING.slice())) {
     const fit = p => { const t = tagsOf(p); return z(t, k) - 0.6 * Math.max(...OPENING.filter(j => j !== k).map(j => z(t, j))); };
-    const best = pool.filter(p => !picked.some(o => o.src === p.src)).map(p => [p, fit(p)]).sort((a, b) => b[1] - a[1]).slice(0, 7);
+    const best = pool.filter(p => !picked.some(o => o.src === p.src)).map(p => [p, fit(p) - 2.5 * staleness(p)]).sort((a, b) => b[1] - a[1]).slice(0, 7);
     if (!best.length) return null;
     picked.push(best[Math.floor(Math.random() * best.length)][0]);
   }
   return picked;
 }
 function pickGlimpse(r) {
-  const left = ALL.filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || ready.has(p.src));
+  const left = ALL.filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || feats.has(p.src));
   const cands = (have.filter(p => !p.abstract).length >= 6 ? have : left).concat(r >= 4 ? closeUps() : []);
   if (r === 0) {
     const o = opening(cands);
@@ -218,16 +254,22 @@ function pickGlimpse(r) {
   const picked = [], pv = [];
   for (let i = 0; i < 4; i++) {
     const near = i < nNear, aim = T2 && i === nNear - 1 ? T2 : T;
-    let best = null, bs = -1e9;
+    const scored = [];
     for (const p of cands) {
       if (picked.includes(p) || (p.abstract && picked.filter(o => o.abstract).length >= maxPlain)) continue;
       if (p.crop && (!near || picked.some(o => o.src === p.src) || picked.filter(o => o.crop).length >= 2)) continue;
       const v = vibe(p), d = aim ? vdist(v, aim) : 0, spread = pv.length ? Math.min(...pv.map(o => vdist(o, v))) : 1;
       const s = near ? -d * (1 + 2 * focus) + spreadK * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + Math.random() * 0.15
         : (T ? 0.6 * vdist(v, T) : 0) + spread + Math.random() * 0.3;
-      if (s > bs) { bs = s; best = p; }
+      scored.push([p, s - (p.crop ? 0 : 0.6 * staleness(p))]);
     }
-    if (!best) break;
+    if (!scored.length) break;
+    // not always the single best fit: one of the few best, the better ones likelier, so runs that head the same
+    // way still see different pictures
+    scored.sort((a, b) => b[1] - a[1]);
+    const top = scored.slice(0, 5), wts = top.map(x => Math.exp((x[1] - top[0][1]) / 0.08));
+    let u = Math.random() * wts.reduce((a, b) => a + b, 0), best = top[0][0];
+    for (let k = 0; k < top.length; k++) { u -= wts[k]; if (u <= 0) { best = top[k][0]; break; } }
     picked.push(best); pv.push(vibe(best));
   }
   picked.forEach(p => { shown.add(p.src); if (p.crop) cropsMade.set(p.src, (cropsMade.get(p.src) || 0) + 1); });
@@ -280,7 +322,7 @@ function tileFeat(p) {
 // one picture in a rectangle: a photograph, or a colour/shape/dots/line drawn by the creature's own pen
 function paint(p, x, y, w, h, zoom = 1) {
   if (p.abstract) art.drawChoice(ctx, p.key, p.name, x, y, w, h, performance.now() / 1000);
-  else { const im = ready.get(p.src), c = p.crop; if (im) cover(ctx, im, x, y, w, h, zoom * (c ? c.z : 1), c ? c.fx : 0.5, c ? c.fy : 0.5); }
+  else { const im = ready.get(p.src) || small.get(p.src), c = p.crop; if (im) cover(ctx, im, x, y, w, h, zoom * (c ? c.z : 1), c ? c.fx : 0.5, c ? c.fy : 0.5); }
 }
 
 // a picture filling a rectangle; zoomed in, fx/fy say which part of it stays in view (0.5, 0.5 is the middle)
@@ -310,6 +352,7 @@ function quadOf(x, y) {
 function startShow(now) {
   show = {born: now, layout: shuffle([0, 1, 2, 3]), cur: -1, lastQ: -1, dwell: [0, 0, 0, 0], visits: [0, 0, 0, 0], firstQ: -1, firstAt: 0,
     switches: 0, edge: 0, seen: 0};
+  remember(plan[round].opts);
   setPhase('show');
 }
 function endShow(now) {
@@ -342,7 +385,7 @@ function tickRounds(now, dt) {
     if (near) { if (!calib.nearSince) calib.nearSince = now; } else calib.nearSince = 0;
     const settled = calib.nearSince && now - calib.nearSince > 300;
     // (and until the light has breathed out what it took in from the last one)
-    if (age > (art.learn ? 1150 : 700) && ensureGlimpse(round, age) && roundReady(round) && (settled || age > 2600)) startShow(now);
+    if (age > (art.learn ? 1150 : 700) && ensureGlimpse(round, age) && roundReady(round, age) && (settled || age > 2600)) startShow(now);
   } else if (phase === 'show') {
     if (place.bad) { phaseAt += dt * 1000; show.born += dt * 1000; show.cur = -1; return; }   // paused until the face is back
     if (age > GLIMPSE) { endShow(now); return; }
@@ -430,6 +473,8 @@ function readProfile() {
   // (links v=3) lingering on one picture of the four or sharing the time over all of them, and coming back to them
   p.Fx = used.length ? FIX_K(habitSoFar(fixation)) : 0.5;
   p.Rt = used.length ? clamp(habitSoFar(returning) / 0.6, 0, 1) : 0.5;
+  // (links v=4) drawn to close-ups or to vast views, to night or day, to things moving or still, to living things
+  ['Zm', 'Nt', 'Mo', 'Lv'].forEach((k, i) => { p[k] = leanOf(it => { const m = metaOf(it); return m ? m[i] : null; }, 1.8); });
   return p;
 }
 
@@ -440,10 +485,11 @@ function readProfile() {
 //   #v=2&seed=…&p=L40.Sa34.…&c=hue.sat.light.weight~…&ph=photo numbers in base 36
 // v=1 links (before the facets, streaks and haze, and the wider colours) still open, designed the v=1 way. New photos
 // only ever go on the end of ALL, so the photo numbers in old links still point at the same photos.
-// v=3 links add Fx (lingering) and Rt (returning), and a wider range of sounds; older links read them as 0.5 and
-// keep their older sound and light.
-const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag', 'Fx', 'Rt'];
-let resultSeed = 0, resultV = LINK_V, sharedPhotos = null;
+// v=3 links add Fx (lingering) and Rt (returning), and a wider range of sounds; v=4 adds Zm (close-up or vast), Nt
+// (night), Mo (motion) and Lv (living things). Older links read the newer ones as 0.5 and keep their older sound and
+// light.
+const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag', 'Fx', 'Rt', 'Zm', 'Nt', 'Mo', 'Lv'];
+let resultSeed = 0, resultV = LINK_V, sharedPhotos = null, resultDesign = null;
 const resultNumber = () => '#' + resultSeed;
 const pct = x => Math.round(clamp(+x || 0, 0, 1) * 100) / 100;
 function tidyProfile(p) {   // the reading at the precision a link keeps, so the first showing and every reopening match
@@ -509,7 +555,7 @@ function startReveal(shared) {
   resultV = shared ? shared.ver : LINK_V;
   art.setTempo(0.7 + 0.7 * profile.Qk);   // eyes quick to land make a quick creature
   // no name for the piece or its sound, only its number, in the corner like a catalogue number
-  withSeed(resultSeed, () => { const D = designFor(profile, resultV); D.title = resultNumber(); art.hatch(D); });
+  withSeed(resultSeed, () => { const D = designFor(profile, resultV); D.title = resultNumber(); art.hatch(D); resultDesign = D; });
   document.title = 'Drawn ' + resultNumber();
   if (!shared) try { history.replaceState(null, '', resultLink()); } catch (err) {}   // the address is now this result's link
   setPhase('reveal');
@@ -639,7 +685,7 @@ const keyHolds = m => { for (const v of down.values()) if (v === m) return true;
 function touchOff(id) {
   const t = touches.get(id); if (!t) return;
   touches.delete(id);
-  touchGlows.push({x: t.x, y: t.y, at: performance.now()});
+  touchGlows.push({x: t.x, y: t.y, at: performance.now(), m: t.m});
   if (synth && !heldByOther(t.m, id) && !keyHolds(t.m)) synth.noteOff(t.m);
 }
 function letGoTouches() { for (const id of [...touches.keys()]) touchOff(id); }
@@ -667,24 +713,35 @@ const touchUp = ev => { if (touches.has(ev.pointerId)) { touchOff(ev.pointerId);
 cv.addEventListener('pointerup', touchUp);
 cv.addEventListener('pointercancel', touchUp);
 cv.addEventListener('lostpointercapture', touchUp);
-// the light under each thumb: brightest just after it moves to a new note, a faint after-glow once it lifts
+// the light under each thumb, in the result's own colours: a hot core in one of them fading out through another,
+// the colour picked by the note (so sliding across the screen moves through the palette). Brightest just after it
+// moves to a new note, a faint after-glow once it lifts. On a pale ground it is laid on rather than added.
+function glowCols(m) {
+  const cols = resultDesign && resultDesign.cols && resultDesign.cols.length ? resultDesign.cols : [[1, 0.97, 0.92]];
+  const i = ((m || 0) % cols.length + cols.length) % cols.length, a = cols[i], b = cols[(i + 1) % cols.length];
+  const rgb = c => c.map(x => Math.round(clamp(x, 0, 1) * 255)).join(',');
+  const core = rgb(a.map(x => x + (1 - x) * 0.45));   // the centre whitened a little, like a hot light
+  return [core, rgb(a), rgb(b)];
+}
 function drawTouches(now) {
   if (!touches.size && !touchGlows.length) return;
-  const R = Math.min(W, H) * 0.16;
-  ctx.save(); ctx.globalCompositeOperation = 'lighter';
-  const glow = (x, y, a, rr) => {
+  const R = Math.min(W, H) * 0.16, pale = resultDesign && resultDesign.light;
+  ctx.save(); ctx.globalCompositeOperation = pale ? 'source-over' : 'lighter';
+  const glow = (x, y, a, rr, m) => {
+    const [core, mid, edge] = glowCols(m), k = pale ? 0.8 : 1;
     const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
-    g.addColorStop(0, `rgba(255,250,240,${0.45 * a})`); g.addColorStop(0.3, `rgba(255,245,230,${0.18 * a})`); g.addColorStop(1, 'rgba(255,245,230,0)');
+    g.addColorStop(0, `rgba(${core},${0.5 * a * k})`); g.addColorStop(0.28, `rgba(${mid},${0.26 * a * k})`);
+    g.addColorStop(0.65, `rgba(${edge},${0.08 * a * k})`); g.addColorStop(1, `rgba(${edge},0)`);
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, rr, 0, Math.PI * 2); ctx.fill();
   };
   for (const t of touches.values()) {
     const fresh = Math.max(0, 1 - (now - t.at) / 350);
-    glow(t.x, t.y, 0.75 + 0.5 * fresh, R * (1 + 0.25 * fresh));
+    glow(t.x, t.y, 0.75 + 0.5 * fresh, R * (1 + 0.25 * fresh), t.m);
   }
   for (let i = touchGlows.length - 1; i >= 0; i--) {
     const k = (now - touchGlows[i].at) / 900;
     if (k >= 1) { touchGlows.splice(i, 1); continue; }
-    glow(touchGlows[i].x, touchGlows[i].y, 0.75 * (1 - k) * (1 - k), R * (1 + 0.4 * k));
+    glow(touchGlows[i].x, touchGlows[i].y, 0.75 * (1 - k) * (1 - k), R * (1 + 0.4 * k), touchGlows[i].m);
   }
   ctx.restore();
 }
@@ -1129,13 +1186,15 @@ setInterval(() => {
 window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats});
 // testing only: a pretend viewer. appeal(item, {tags, f}) says how much a picture draws them; their eyes share each
 // glimpse out by that (sharper with focus), and the run is picked and read exactly as a real one would be.
-window.drawnSim = async (appeal, focus = 4, back = 0) => {   // back: how often the pretend eyes come back to a picture
+// back: how often the pretend eyes come back to a picture; keep: remember what it showed, as a real run does
+window.drawnSim = async (appeal, focus = 4, back = 0, keep = false) => {
   const t0 = performance.now();
-  while (ready.size < PHOTO_N && performance.now() - t0 < 30000) await new Promise(ok => setTimeout(ok, 200));
+  while (feats.size - ALL.filter(p => p.abstract).length < PHOTO_N && performance.now() - t0 < 30000) await new Promise(ok => setTimeout(ok, 200));
   const keepPlan = plan, keepG = glimpses, keepShown = new Set(shown), keepCrops = new Map(cropsMade);
   plan = []; glimpses = []; shown.clear(); cropsMade.clear();
   for (let r = 0; r < GLIMPSES; r++) {
     plan[r] = pickGlimpse(r);
+    if (keep) remember(plan[r].opts);
     const items = plan[r].opts, ap = items.map(it => appeal(it, {tags: Object.fromEntries(MOODS.map((m, i) => [m, tagsOf(it)[i]])), f: feats.get(it.src) || {}}));
     const ex = ap.map(a => Math.exp(a * focus + Math.random() * 0.4)), s = ex.reduce((x, y) => x + y, 0), dwell = ex.map(e => e / s * 3.3);
     const firstQ = dwell.indexOf(Math.max(...dwell));
