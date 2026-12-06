@@ -181,9 +181,36 @@ function closeUps() {
 // what they want; go further in). Eyes that roam over all four keep getting a wider spread, and when they keep a
 // clear second favourite, one of the close matches is looked for near that instead, so a run can follow two
 // threads at once rather than being narrowed to one.
+// The opening four are always the same four kinds of thing, as far apart as the moods go: one calm, one charged,
+// one glowing, one geometric (each as purely that as can be found), so everyone's first choice is the same question
+// and can be compared. Which picture stands for each kind is drawn fresh every time, from the few that fit it best,
+// so no two runs open on the same four photos.
+const OPENING = [0, 1, 2, 5];   // Cm, Ch, Gl, Ge in MOODS
+// (each mood measured against how common it is among all the photos, since most photos are a little calm, say,
+// and few are very geometric)
+let moodNorm = null;
+function opening(cands) {
+  if (!moodNorm) {
+    const ph = ALL.filter(p => !p.abstract).map(tagsOf);
+    moodNorm = MOODS.map((_, k) => { const xs = ph.map(t => t[k]), m = xs.reduce((a, b) => a + b, 0) / xs.length; return [m, Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length) || 1]; });
+  }
+  const z = (t, k) => (t[k] - moodNorm[k][0]) / moodNorm[k][1];
+  const photos = cands.filter(p => !p.abstract), pool = photos.length >= 12 ? photos : cands, picked = [];
+  for (const k of shuffle(OPENING.slice())) {
+    const fit = p => { const t = tagsOf(p); return z(t, k) - 0.6 * Math.max(...OPENING.filter(j => j !== k).map(j => z(t, j))); };
+    const best = pool.filter(p => !picked.some(o => o.src === p.src)).map(p => [p, fit(p)]).sort((a, b) => b[1] - a[1]).slice(0, 7);
+    if (!best.length) return null;
+    picked.push(best[Math.floor(Math.random() * best.length)][0]);
+  }
+  return picked;
+}
 function pickGlimpse(r) {
   const left = ALL.filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || ready.has(p.src));
   const cands = (have.filter(p => !p.abstract).length >= 6 ? have : left).concat(r >= 4 ? closeUps() : []);
+  if (r === 0) {
+    const o = opening(cands);
+    if (o) { o.forEach(p => shown.add(p.src)); return {opts: shuffle(o)}; }
+  }
   const T = r > 0 ? heading() : null, fx = FIX_K(habitSoFar(fixation)), focus = clamp(r / (GLIMPSES - 1) * (0.7 + 0.6 * fx), 0, 1);
   const T2 = T && r >= 2 && fx < 0.45 ? heading(true) : null;
   const nNear = !T ? 0 : Math.min(4, (r < 3 ? 2 : r < 6 ? 3 : 4) + (fx > 0.65 && r < 3 ? 1 : 0)), maxPlain = r >= 6 ? 1 : 2;

@@ -8,6 +8,9 @@ Between rounds the light takes in what you just looked at: the pictures break in
 more from the ones you stayed on, which spiral into it, and it settles a little more like what it will become.
 On the last screen, played on the keys, the light moves with the sound itself.
 
+Every run opens on the same four kinds of picture (one calm, one charged, one glowing, one geometric), so everyone's
+first choice is the same question, though the photos standing for each kind change every time.
+
 It reads how you look as well as what at: lingering on one picture of the four or roaming over all of them, and
 coming back to ones you'd left. Lingering focuses the light into one motion and makes notes glide into each
 other; roaming blends motions and turns each note into a small chord; coming back adds a returning ripple and a
