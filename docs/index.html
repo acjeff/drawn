@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en" data-art="aura">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drawn</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion, quiet: almost no words while it runs; at the end only a small caption
+   IDEA nobody chooses anything; you just look, and a field of moving light forms from how you looked, for reasons you can't quite see
+   PICTURE four mixed pictures fill the four quarters, then fade back to the dark where a pale glow grows; at the end it blooms
+   COLOUR near-black ground; all colour comes from the piece, which takes it from where the eyes went
+   TYPE Manrope, light weights; the caption is lower case and letter-spaced
+   LAYOUT full-bleed canvas; intro centred; at the end the light has the screen, caption bottom-right, save/again bottom-left
+   EYES the eyes make everything, but nothing on screen ever answers them; on the last screen the tracker is paused */
+:root{color-scheme:dark;--bg:#09090c;--ink:#efece6;--dot:#e9e6df;--quiet:#9b9ca2;--warm:#c9b38f;--panel:rgba(14,14,18,.86);--edge:rgba(239,236,230,.16)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Manrope,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#stage{position:fixed;inset:0}
+#cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+body.rounds #cv{cursor:none}
+.panel{position:absolute;background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:20px 24px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
+#intro{left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px))}
+#intro p{margin:0;font-weight:300;font-size:21px;line-height:1.3;letter-spacing:.005em}
+#intro .then{margin-top:12px;font-size:15px;color:var(--quiet)}
+#intro #introMsg{margin-top:12px;font:14px/1.5 Manrope,system-ui,sans-serif;color:var(--warm)}
+#introMsg:empty{display:none}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+#intro .acts{margin-top:22px}
+#reveal{left:max(16px,env(safe-area-inset-left,0px));bottom:max(16px,env(safe-area-inset-bottom,0px));padding:0;border:0;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;display:none;opacity:0;transition:opacity 1.4s}
+#reveal.on{display:block}
+#reveal.show{opacity:1}
+button[hidden]{display:none}
+button{font:500 12px Manrope,system-ui,sans-serif;letter-spacing:.12em;text-transform:lowercase;color:var(--ink);background:rgba(14,14,18,.35);border:1px solid var(--edge);border-radius:999px;min-height:44px;padding:0 18px;cursor:pointer;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+button:hover{background:rgba(239,236,230,.1)}
+button:focus-visible{outline:1px solid var(--ink);outline-offset:3px}
+button.main{background:var(--ink);color:#09090c;border-color:var(--ink)}
+button.main:hover{background:#ffffff}
+#place{left:max(16px,env(safe-area-inset-left,0px));bottom:272px;width:min(320px,calc(100% - 32px));display:none;z-index:2}
+#place.on{display:block}
+#place p{margin:0;font-size:15px;line-height:1.4}
+#webgazerVideoContainer{top:auto!important;bottom:16px!important;left:16px!important;border-radius:12px;overflow:hidden;opacity:.85}
+</style>
+<script src="world-photos.js"></script>
+<script src="more-photos.js"></script>
+<script src="creature-art.js"></script>
+<script src="aura-art.js"></script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="cv" tabindex="0" aria-label="Four pictures at a time, for a few seconds each; look at whatever you like. Something made of light forms from what your eyes did, and keeps moving on the screen."></canvas>
+  <div class="panel" id="intro" role="dialog" aria-labelledby="introLine">
+    <p id="introLine">We’ll need to see your eyes for this. Don’t worry, nothing is recorded.</p>
+    <p class="then">Look at the dots as they appear. After that, just look at whatever you like.</p>
+    <p id="introMsg" aria-live="polite"></p>
+    <div class="acts">
+      <button id="begin" class="main" type="button">Begin</button>
+    </div>
+  </div>
+  <div class="panel" id="reveal">
+    <div class="acts">
+      <button id="share" class="main" type="button">Share link</button>
+      <button id="save" type="button">Save image</button>
+      <button id="again" type="button">Again</button>
+    </div>
+  </div>
+  <div class="panel" id="place" role="status" aria-live="polite"><p>We’ve lost your eyes. Move so your face sits inside the box.</p></div>
+</div>
+<script src="synth.js"></script>
+<script src="creature-page.js"></script>
+</body>
+</html>

@@ -1,0 +1,965 @@
+// The page side of Drawn: the eyes, the rounds, the reading, the last screen, the sound and the result links.
+// What the eyes make is picked by <html data-art="aura"> (index.html); without it, it would hatch a creature
+// (creature-art.js, which also draws the plain shape and colour pictures in the rounds).
+{
+const WEBGAZER_URL = 'https://cdn.jsdelivr.net/npm/webgazer@3.5.3/dist/webgazer.js';
+const FACE_MESH_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619';
+// the world's photos, plus the extra ones (more-photos.js) where the page loads them
+const PHOTOS = Object.fromEntries(Object.entries(window.PHOTOS).map(([k, v]) => [k, v.concat((window.MORE_PHOTOS || {})[k] || [])]));
+// Nine glimpses of four pictures: photographs of skies, lands, light, living things and made things, with plain
+// colours, shapes, dots and lines among them. Nothing is chosen. Each glimpse lasts the same time whatever the eyes
+// do, and all that is kept is how they moved. The first glimpse is as varied as possible; after that each one is
+// picked from the way the eyes have leant so far, a little further down that way, so the run narrows into one
+// feeling and then refines it, instead of mixing everything together. The piece is read from all of it at the end.
+const GLIMPSES = 9, GLIMPSE = 3600, DEAD = 0.07;
+const KIND = {sky: 'Pl', land: 'Pl', light: 'Pl', life: 'Al', thing: 'Mk', colour: 'Ab', shape: 'Ab', eyes: 'Ab', line: 'Ab'};
+const pool = key => (PHOTOS[key] || CreatureArt.CHOICES[key].map(name => ({name, abstract: true, src: 'choice:' + key + ':' + name})))
+  .map(p => Object.assign({key}, p));
+const ALL = ['sky', 'land', 'light', 'life', 'thing', 'colour', 'shape', 'eyes', 'line'].flatMap(pool);
+
+// ---------- what each picture feels like ----------
+// Hand-tagged, 0..1: calm, charged, glowing, flowing, clustered, geometric. Together with what the pixels say
+// (light, colourful, warm, busy, and their colour) this is the picture's vibe.
+const MOODS = ['Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge'];
+const TAGS = {
+  sunset: [.6, .3, .9, .3, .2, .1], 'milky way': [.8, .1, .6, .4, .7, .1], aurora: [.6, .3, .7, 1, .1, 0], lightning: [0, 1, .6, .2, .1, .2],
+  fog: [1, 0, .2, .6, 0, 0], rainbow: [.6, .2, .5, .4, 0, .6], clouds: [.8, .1, .3, .5, .5, 0],
+  ocean: [.7, .3, .1, .9, 0, 0], dunes: [.9, 0, .3, .6, 0, .2], mountains: [.6, .3, .1, .1, .2, .5], glacier: [.8, .1, .2, .3, .1, .6],
+  meadow: [.8, 0, .3, .3, .8, 0], volcano: [0, 1, .8, .4, .1, .2], canyon: [.6, .2, .4, .2, .1, .7], waterfall: [.3, .6, .1, 1, .1, .1], iceberg: [.9, 0, .2, .2, 0, .6],
+  fox: [.3, .6, .4, .2, .1, .1], whale: [1, 0, .1, .8, 0, 0], owl: [.8, .1, .2, .1, .3, .4], butterfly: [.5, .4, .3, .4, .5, .7],
+  jellyfish: [.7, .1, .8, 1, .1, .3], wolf: [.3, .6, .2, .2, .3, .1], hummingbird: [.1, .9, .3, .5, .2, .1], octopus: [.4, .4, .2, .8, .6, 0],
+  elephant: [.9, 0, .1, .2, .3, .1], tiger: [.2, .8, .4, .2, .1, .4], deer: [.8, .2, .3, .2, .2, .2], kingfisher: [.2, .8, .4, .3, .1, .2], turtle: [1, 0, .2, .4, .1, .6],
+  'sailing ship': [.6, .2, .2, .6, .1, .5], lighthouse: [.5, .3, .9, .1, 0, .6], observatory: [.8, 0, .4, 0, .2, .9], lanterns: [.5, .2, 1, .1, .9, .4],
+  teapot: [.9, 0, .1, .1, 0, .6], bicycle: [.4, .4, 0, .1, 0, 1], typewriter: [.4, .5, 0, 0, .6, 1], 'paper umbrella': [.5, .2, .3, .2, .4, 1],
+  candlelight: [.9, 0, 1, .2, 0, .1], moonlight: [1, 0, .7, .2, 0, .2], neon: [0, 1, 1, .2, .3, .6], sunbeams: [.7, .2, .9, .4, .1, .4],
+  firelight: [.3, .7, 1, .5, .2, 0], sunrise: [.8, .1, .9, .3, 0, .2]
+};
+const TILE_TAGS = {
+  shape: {spiky: [0, 1, 0, 0, .2, .4], lumpy: [.6, .1, 0, .2, .6, 0], wobbly: [.3, .5, 0, .8, .2, 0], boxy: [.7, 0, 0, 0, 0, 1], tall: [.6, .1, 0, .3, 0, .6], wide: [.8, 0, 0, .3, 0, .5]},
+  eyes: {one: [.7, 0, .4, 0, 0, .8], three: [.3, .3, .2, 0, .9, .6], stalks: [.3, .5, .1, .3, .5, .2], googly: [.1, .8, 0, .2, .4, .2]},
+  line: {noodle: [.5, .3, 0, 1, 0, 0], zigzag: [0, 1, .2, .2, 0, .6], straight: [.8, 0, 0, .2, 0, 1], spring: [.1, .9, 0, .6, .3, .4]}
+};
+function tagsOf(p) {
+  if (!p.abstract) return p.tags || TAGS[p.name] || [.5, .3, .3, .3, .2, .3];
+  if (p.key === 'colour') { const c = CreatureArt.hsl(CreatureArt.COLOUR[p.name].fill); return [c.l > .65 ? .7 : .4, c.s > .6 && (c.h < 70 || c.h > 300) ? .5 : .2, .3, .1, 0, .3]; }
+  return (TILE_TAGS[p.key] || {})[p.name] || [.5, .3, .2, .2, .2, .3];
+}
+// the vibe as one list of numbers: the six moods, then light/colourful/warm/busy, then its colour as a point on a wheel
+const VW = [1, 1, 1, 1, 1, 1, .55, .55, .55, .55, .7, .7];
+function vibe(p) {
+  const f = feats.get(p.src) || {}, v = tagsOf(p).slice(), n = x => x === null || x === undefined ? .5 : x;
+  v.push(n(f.light), n(f.sat), n(f.warm), n(f.busy));
+  const hc = f.hue === null || f.hue === undefined ? 0 : Math.min(1, (f.chroma || 0) * 3) * .5;
+  v.push(hc * Math.cos(f.hue * Math.PI / 180 || 0), hc * Math.sin(f.hue * Math.PI / 180 || 0));
+  return v;
+}
+const vdist = (a, b) => Math.sqrt(a.reduce((s, x, i) => s + VW[i] * (x - b[i]) ** 2, 0));
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const el = id => document.getElementById(id);
+let W = 0, H = 0, dpr = 1;
+let mode = 'intro', phase = 'intro', phaseAt = 0;
+const ptr = {x: 0, y: 0, in: false, t: 0};
+const eye = {base: 0, ear: 0, closed: false, closedAt: 0, seenAt: 0, ref: null};
+const gz = {t: 0, has: false};
+const STYLE = document.documentElement.dataset.style || 'doodle';
+// the page's paper colour and ink come from its CSS, so each look sets them in one place
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const BG = css('--bg') || '#fafaf7', DOT = css('--dot') || '#2b2e33';
+const BGRGB = (h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(','))(/^#[0-9a-f]{6}$/i.test(BG) ? BG : '#fafaf7');
+const DOTRGB = (h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(','))(/^#[0-9a-f]{6}$/i.test(DOT) ? DOT : '#2b2e33');
+// what the eyes make: a creature (creature-art.js) or, with <html data-art="aura">, a field of light (aura-art.js)
+const ENGINE = document.documentElement.dataset.art === 'aura' ? window.AuraArt : window.CreatureArt;
+const designFor = p => ENGINE.design ? ENGINE.design(p) : ENGINE.fromProfile(p);
+const newArt = () => { const a = ENGINE.create({sound: sfx, style: STYLE}); if (a.setPage) a.setPage(BGRGB.split(',').map(v => v / 255)); return a; };
+let plan = [], round = 0, glimpses = [], profile = null, art = newArt(), show = null, calib = null, cameraOn = false;
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+const smooth = t => t * t * (3 - 2 * t);
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function setPhase(p) { phase = p; phaseAt = performance.now(); document.body.classList.toggle('rounds', p !== 'intro' && p !== 'reveal'); }
+
+// ---------- images ----------
+const cache = new Map();
+function load(photo) {
+  if (!cache.has(photo.src)) cache.set(photo.src, new Promise(ok => {
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => ok(im); im.onerror = () => ok(null);
+    im.src = photo.src;
+  }));
+  return cache.get(photo.src);
+}
+const ready = new Map();   // src -> loaded image, filled as they arrive
+const feats = new Map();   // src -> what the picture is like: light, sat, hue, chroma, warm, busy, vert (null where it has no say)
+// Every picture is fetched and measured up front; each glimpse is only chosen when its turn comes.
+const shown = new Set();
+function makePlan() {
+  plan = []; shown.clear(); cropsMade.clear();
+  for (const p of ALL) {
+    if (p.abstract) feats.set(p.src, tileFeat(p));
+    else load(p).then(im => { if (im) { ready.set(p.src, im); if (!feats.has(p.src)) feats.set(p.src, measure(im)); } });
+  }
+}
+const PHOTO_N = ALL.filter(p => !p.abstract).length;
+// the glimpse for this round, picked once enough pictures have arrived (or after a short wait regardless)
+function ensureGlimpse(r, waited) {
+  if (!plan[r] && (ready.size >= Math.min(PHOTO_N, 20) || waited > 4000)) plan[r] = pickGlimpse(r);
+  return !!plan[r];
+}
+function roundReady(r) { return !!plan[r] && plan[r].opts.every(p => p.abstract || ready.has(p.src)); }
+
+// How one glimpse shared out the eyes' attention: by time spent, with a bonus for the quarter looked at first
+// (the glance before thinking). Later glimpses count for more, since by then they are refining one feeling.
+function shares(g) {
+  const tot = g.dwell.reduce((a, b) => a + b, 0) || 1, raw = g.dwell.map((d, q) => d / tot + (q === g.firstQ ? 0.35 : 0)), sum = raw.reduce((a, b) => a + b, 0);
+  return raw.map(x => x / sum);
+}
+const roundWeight = i => 0.6 + 0.8 * i / (GLIMPSES - 1);
+function attended() {
+  const out = [];
+  glimpses.forEach((g, i) => { if (g.seen <= 0.3) return; const a = shares(g); g.items.forEach((it, q) => out.push({it, a: a[q], w: roundWeight(i)})); });
+  return out;
+}
+// Where the eyes are heading: what they favoured, pushed on past it in the direction they chose away from what
+// they were offered. The next pictures are looked for there.
+const PUSH = 0.8;
+function heading() {
+  const A = attended(); if (!A.length) return null;
+  const n = VW.length, att = new Array(n).fill(0), off = new Array(n).fill(0);
+  let aw = 0, ow = 0;
+  for (const {it, a, w} of A) { const v = vibe(it); for (let i = 0; i < n; i++) { att[i] += v[i] * a * w; off[i] += v[i] * 0.25 * w; } aw += a * w; ow += 0.25 * w; }
+  return att.map((x, i) => x / aw + PUSH * (x / aw - off[i] / ow));
+}
+// One glimpse of four. The first is as varied as it can be. After that most of the four are close to where the eyes
+// are heading but different from each other (so the eyes have something to choose between, and the feeling gets
+// sharper), and one is a foil from somewhere else, so an early glance can't lock the whole run in. The foil goes
+// in the last third, and plain tiles give way to photographs as it narrows.
+// From the fifth glimpse on, the pictures the eyes liked best can come back as close-ups of one part of them, so a
+// feeling with only a handful of pictures can still be gone into further rather than diluted.
+const cropsMade = new Map();
+function closeUps() {
+  const fav = new Map();
+  for (const {it, a, w} of attended()) if (!it.abstract) fav.set(it.src, (fav.get(it.src) || 0) + a * w);
+  return [...fav.entries()].sort((x, y) => y[1] - x[1]).slice(0, 5).flatMap(([src]) => {
+    const base = ALL.find(q => q.src === src), n = cropsMade.get(src) || 0;
+    return !base || n >= 2 || !ready.has(src) ? [] : [Object.assign({}, base, {id: src + '#' + (n + 1), crop: {z: 1.8 + Math.random() * 0.5, fx: 0.15 + Math.random() * 0.7, fy: 0.15 + Math.random() * 0.7}})];
+  });
+}
+function pickGlimpse(r) {
+  const left = ALL.filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || ready.has(p.src));
+  const cands = (have.filter(p => !p.abstract).length >= 6 ? have : left).concat(r >= 4 ? closeUps() : []);
+  const T = r > 0 ? heading() : null, focus = r / (GLIMPSES - 1);
+  const nNear = !T ? 0 : r < 3 ? 2 : r < 6 ? 3 : 4, maxPlain = r >= 6 ? 1 : 2;
+  const picked = [], pv = [];
+  for (let i = 0; i < 4; i++) {
+    const near = i < nNear;
+    let best = null, bs = -1e9;
+    for (const p of cands) {
+      if (picked.includes(p) || (p.abstract && picked.filter(o => o.abstract).length >= maxPlain)) continue;
+      if (p.crop && (!near || picked.some(o => o.src === p.src) || picked.filter(o => o.crop).length >= 2)) continue;
+      const v = vibe(p), d = T ? vdist(v, T) : 0, spread = pv.length ? Math.min(...pv.map(o => vdist(o, v))) : 1;
+      const s = near ? -d * (1 + 2 * focus) + 0.45 * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + Math.random() * 0.15
+        : (T ? 0.6 * d : 0) + spread + Math.random() * 0.3;
+      if (s > bs) { bs = s; best = p; }
+    }
+    if (!best) break;
+    picked.push(best); pv.push(vibe(best));
+  }
+  picked.forEach(p => { shown.add(p.src); if (p.crop) cropsMade.set(p.src, (cropsMade.get(p.src) || 0) + 1); });
+  return {opts: shuffle(picked)};
+}
+
+// What a photograph is like, from a tiny copy of it: how light, how colourful, which way its colour leans,
+// how warm, how busy (how much changes from pixel to pixel), and how upright (side-to-side change vs up-and-down).
+const mc = document.createElement('canvas'); mc.width = 48; mc.height = 32;
+const mg = mc.getContext('2d', {willReadFrequently: true});
+function measure(im) {
+  try {
+    mg.drawImage(im, 0, 0, 48, 32);
+    const d = mg.getImageData(0, 0, 48, 32).data, n = 48 * 32, lum = new Float32Array(n);
+    let L = 0, Sa = 0, hx = 0, hy = 0, warm = 0, cool = 0, gx = 0, gy = 0;
+    const hb = Array.from({length: 12}, () => [0, 0, 0, 0]);   // its main colours: twelve slices of the colour wheel
+    for (let i = 0; i < n; i++) {
+      const r = d[i * 4] / 255, g = d[i * 4 + 1] / 255, b = d[i * 4 + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn, l = (mx + mn) / 2;
+      L += l; Sa += c ? c / (1 - Math.abs(2 * l - 1) || 1) : 0; lum[i] = 0.3 * r + 0.59 * g + 0.11 * b;
+      if (c > 0.04) {
+        const h = (mx === r ? ((g - b) / c + 6) % 6 : mx === g ? (b - r) / c + 2 : (r - g) / c + 4) * 60;
+        hx += Math.cos(h * Math.PI / 180) * c; hy += Math.sin(h * Math.PI / 180) * c;
+        if (h < 70 || h > 300) warm += c; else if (h > 120 && h < 260) cool += c;
+        if (c > 0.08) { const s = hb[Math.floor(h / 30) % 12], k = c * c; s[0] += k; s[1] += r * 255 * k; s[2] += g * 255 * k; s[3] += b * 255 * k; }   // vivid pixels count most
+      }
+    }
+    for (let y = 0; y < 31; y++) for (let x = 0; x < 47; x++) { const i = y * 48 + x; gx += Math.abs(lum[i + 1] - lum[i]); gy += Math.abs(lum[i + 48] - lum[i]); }
+    const cols = hb.filter(s => s[0] / n > 0.0015).sort((a, b) => b[0] - a[0]).slice(0, 3).map(s => ({w: s[0] / n, rgb: [s[1] / s[0], s[2] / s[0], s[3] / s[0]]}));
+    return {light: L / n, sat: Sa / n, hue: hx || hy ? (Math.atan2(hy, hx) * 180 / Math.PI + 360) % 360 : null, chroma: Math.hypot(hx, hy) / n,
+      warm: warm + cool > 0.5 ? warm / (warm + cool) : 0.5, busy: clamp((gx + gy) / n / 0.12, 0, 1), vert: gx / (gx + gy || 1), cols};
+  } catch (err) { return null; }   // a picture the page may not read: it still counts, just without features
+}
+// The plain ones: colours say only colour; shapes, dots and lines say only how busy and how upright.
+const TILE = {
+  shape: {spiky: [0.85, 0.5], lumpy: [0.45, 0.5], wobbly: [0.4, 0.5], boxy: [0.12, 0.5], tall: [0.3, 0.95], wide: [0.3, 0.05]},
+  eyes: {one: [0.15, null], three: [0.4, null], stalks: [0.5, 0.8], googly: [0.6, null]},
+  line: {noodle: [0.45, 0.3], zigzag: [0.85, 0.4], straight: [0.1, 0.6], spring: [0.9, 0.3]}
+};
+function tileFeat(p) {
+  const none = {light: null, sat: null, hue: null, chroma: 0, warm: null, busy: null, vert: null};
+  if (p.key === 'colour') {
+    const c = CreatureArt.hsl(CreatureArt.COLOUR[p.name].fill), warm = c.h < 70 || c.h > 300 ? 1 : c.h > 120 && c.h < 260 ? 0 : 0.5;
+    // a flat square of colour is much stronger than any photo's colour, so it is turned down to let the photos lead
+    const hex = CreatureArt.COLOUR[p.name].fill, rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+    return Object.assign(none, {light: c.l, sat: c.s, hue: c.h, chroma: c.s * 0.2, warm, cols: [{w: 0.03, rgb}]});
+  }
+  const t = (TILE[p.key] || {})[p.name] || [null, null];
+  return Object.assign(none, {busy: t[0], vert: t[1]});
+}
+// one picture in a rectangle: a photograph, or a colour/shape/dots/line drawn by the creature's own pen
+function paint(p, x, y, w, h, zoom = 1) {
+  if (p.abstract) art.drawChoice(ctx, p.key, p.name, x, y, w, h, performance.now() / 1000);
+  else { const im = ready.get(p.src), c = p.crop; if (im) cover(ctx, im, x, y, w, h, zoom * (c ? c.z : 1), c ? c.fx : 0.5, c ? c.fy : 0.5); }
+}
+
+// a picture filling a rectangle; zoomed in, fx/fy say which part of it stays in view (0.5, 0.5 is the middle)
+function cover(g, im, x, y, w, h, zoom = 1, fx = 0.5, fy = 0.5) {
+  const s = Math.max(w / im.width, h / im.height) * zoom, iw = im.width * s, ih = im.height * s;
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  g.drawImage(im, x + (w - iw) * fx, y + (h - ih) * fy, iw, ih);
+  g.restore();
+}
+
+// ---------- the creature: creature-art.js turns each pick into a part of it and draws it as a doodle ----------
+const VEIL = 0.3;   // a light veil while it is still being drawn, so it can be seen growing
+function world(now, veil, finish = 0) {
+  art.draw(ctx, W, H, now / 1000, finish);
+  if (veil > 0) { ctx.fillStyle = `rgba(${BGRGB},${veil})`; ctx.fillRect(0, 0, W, H); }
+}
+
+// ---------- rounds ----------
+function quadRect(q) { return {x: (q % 2) * W / 2, y: (q > 1 ? 1 : 0) * H / 2, w: W / 2, h: H / 2}; }
+function quadOf(x, y) {
+  if (Math.hypot(x - W / 2, y - H / 2) < DEAD * Math.min(W, H) * 2) return -1;   // the centre belongs to no one
+  return (x < W / 2 ? 0 : 1) + (y < H / 2 ? 0 : 2);
+}
+// One glimpse: the four pictures stay up for the same time whatever happens. Kept for each quarter: how long the
+// eyes were on it and how often they came back to it; for the glimpse: which quarter they went to first and how
+// soon, how often they jumped between quarters, and how far out towards the edges they wandered.
+function startShow(now) {
+  show = {born: now, layout: shuffle([0, 1, 2, 3]), cur: -1, lastQ: -1, dwell: [0, 0, 0, 0], visits: [0, 0, 0, 0], firstQ: -1, firstAt: 0,
+    switches: 0, edge: 0, seen: 0};
+  setPhase('show');
+}
+function endShow(now) {
+  const s = show;
+  glimpses.push({items: [0, 1, 2, 3].map(q => plan[round].opts[s.layout[q]]), dwell: s.dwell.slice(), visits: s.visits.slice(),
+    firstQ: s.firstQ, firstAt: s.firstAt, switches: s.switches, edge: s.seen ? s.edge / s.seen : 0, seen: s.seen});
+  chime(round);
+  setPhase('fade');
+}
+function tickRounds(now, dt) {
+  const age = now - phaseAt;
+  if (phase === 'center') {
+    // wait until the eyes are back in the middle, so no picture starts closer to them than another
+    const near = ptr.in && Math.hypot(ptr.x - W / 2, ptr.y - H / 2) < 0.2 * Math.min(W, H);
+    if (near) { if (!calib.nearSince) calib.nearSince = now; } else calib.nearSince = 0;
+    const settled = calib.nearSince && now - calib.nearSince > 300;
+    if (age > 700 && ensureGlimpse(round, age) && roundReady(round) && (settled || age > 2600)) startShow(now);
+  } else if (phase === 'show') {
+    if (place.bad) { phaseAt += dt * 1000; show.born += dt * 1000; show.cur = -1; return; }   // paused until the face is back
+    if (age > GLIMPSE) { endShow(now); return; }
+    if (age < 150 || !ptr.in) { show.cur = -1; return; }
+    const q = quadOf(ptr.x, ptr.y);
+    if (q !== show.cur) {
+      show.cur = q;
+      if (q >= 0) { show.visits[q]++; if (show.lastQ >= 0 && show.lastQ !== q) show.switches++; show.lastQ = q; }
+    }
+    if (q >= 0) {
+      const r = quadRect(q);
+      show.dwell[q] += dt; show.seen += dt;
+      show.edge += Math.min(1, Math.hypot((ptr.x - r.x - r.w / 2) / (r.w / 2), (ptr.y - r.y - r.h / 2) / (r.h / 2)) / Math.SQRT2) * dt;
+      if (show.firstQ < 0) { show.firstQ = q; show.firstAt = now - show.born; }
+    }
+  } else if (phase === 'fade') {
+    if (age > 700) {
+      round++; calib.nearSince = 0; art.grow(round / GLIMPSES);
+      if (round < GLIMPSES) setPhase('center'); else startReveal();
+    }
+  }
+}
+
+// ---------- reading the eyes ----------
+// Every leaning is measured against the whole set of pictures, not just the ones shown: the shown ones were already
+// picked to follow the eyes, so the path the run took is itself part of the answer. Attention comes from shares()
+// (time, plus the first glance), later glimpses counting for more. Glimpses the eyes mostly missed are left out.
+const rgbHsl = ([r, g, b]) => {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  if (!d) return {h: 0, s: 0, l};
+  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn), h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return {h: h * 60, s, l};
+};
+function readProfile() {
+  const A = attended(), used = glimpses.filter(g => g.seen > 0.3);
+  let firstT = 0, firstN = 0, agree = 0, sw = 0, secs = 0, edge = 0;
+  for (const g of used) {
+    if (g.firstQ >= 0) { firstT += g.firstAt; firstN++; if (g.dwell.indexOf(Math.max(...g.dwell)) === g.firstQ) agree++; }
+    sw += g.switches; secs += g.seen; edge += g.edge * g.seen;
+  }
+  // a leaning: what the eyes favoured against the whole set (the path the run took), and against what they were
+  // actually offered (so a run that drifted somewhere by chance, with eyes that didn't care, stays mild)
+  const leanOf = (val, K) => {
+    let num = 0, den = 0, sh = 0, sd = 0, base = 0, bn = 0;
+    for (const {it, a, w} of A) { const x = val(it); if (x === null || x === undefined) continue; num += a * w * x; den += a * w; sh += 0.25 * w * x; sd += 0.25 * w; }
+    for (const q of ALL) { const x = val(q); if (x !== null && x !== undefined) { base += x; bn++; } }
+    if (den < 0.01 || !bn) return 0.5;
+    const m = num / den;
+    return clamp(0.5 + K * (0.6 * (m - base / bn) + 0.8 * (m - sh / sd)), 0, 1);
+  };
+  const lean = (k, K) => leanOf(it => { const f = feats.get(it.src); return f ? f[k] : null; }, K);
+  const p = {L: lean('light', 2.4), Sa: lean('sat', 2), Wm: lean('warm', 1.8), Bu: lean('busy', 2.4), Ve: lean('vert', 2.8)};
+  const total = A.reduce((s, x) => s + x.a * x.w, 0) || 1;
+  for (const k of ['Al', 'Pl', 'Mk', 'Ab']) {
+    const share = A.filter(x => KIND[x.it.key] === k).reduce((s, x) => s + x.a * x.w, 0) / total, expect = ALL.filter(q => KIND[q.key] === k).length / ALL.length;
+    p[k] = A.length ? clamp(0.5 + (share - expect) * 2, 0, 1) : 0.5;
+  }
+  // the moods: calm, charged, glowing, flowing, clustered, geometric
+  MOODS.forEach((m, i) => { p[m] = leanOf(it => tagsOf(it)[i], 1.8); });
+  // its colours: the main colours of the pictures the eyes stayed with, gathered round the wheel, the strongest few
+  // kept as they are (not averaged into a colour nobody looked at). Colours every picture has (blue sky, brown
+  // ground) count for less than the ones that made these pictures different.
+  const bins = Array.from({length: 24}, () => [0, 0, 0, 0]), common = new Array(24).fill(0);
+  const binOf = rgb => Math.floor(rgbHsl(rgb).h / 15) % 24;
+  for (const {it, a, w} of A) { const f = feats.get(it.src); if (!f || !f.cols) continue;
+    for (const c of f.cols) { const b = bins[binOf(c.rgb)], ww = a * w * c.w; b[0] += ww; b[1] += c.rgb[0] * ww; b[2] += c.rgb[1] * ww; b[3] += c.rgb[2] * ww; } }
+  for (const q of ALL) { const f = feats.get(q.src); if (f && f.cols) for (const c of f.cols) common[binOf(c.rgb)] += c.w; }
+  const sa = bins.reduce((s, b) => s + b[0], 0) || 1, sc = common.reduce((s, x) => s + x, 0) || 1;
+  const own = bins.map((b, i) => { const x = b[0] / sa; return x / Math.sqrt(common[i] / sc + 0.03); });
+  const peaks = own.map((x, i) => ({i, w: x + 0.5 * (own[(i + 23) % 24] + own[(i + 1) % 24])})).sort((x, y) => y.w - x.w), pal = [];
+  for (const pk of peaks) {
+    if (pal.length >= 4 || pk.w <= 0 || (pal.length && pk.w < pal[0].w * 0.15)) break;
+    if (pal.some(q => Math.min(Math.abs(q.i - pk.i), 24 - Math.abs(q.i - pk.i)) < 2)) continue;
+    let Wt = 0, R = 0, G = 0, B = 0; for (const j of [pk.i - 1, pk.i, pk.i + 1]) { const b = bins[(j + 24) % 24]; Wt += b[0]; R += b[1]; G += b[2]; B += b[3]; }
+    pal.push({i: pk.i, w: pk.w, rgb: [R / Wt, G / Wt, B / Wt]});
+  }
+  p.palette = pal.map(c => Object.assign(rgbHsl(c.rgb), {w: c.w / pal[0].w}));
+  p.hue = pal.length ? p.palette[0].h : null;
+  p.Rs = secs ? clamp((sw / secs - 0.25) / 1.0, 0, 1) : 0.5;
+  p.Ed = secs ? clamp((edge / secs - 0.3) / 0.4, 0, 1) : 0.5;
+  p.Qk = firstN ? clamp(1 - (firstT / firstN - 250) / 1000, 0, 1) : 0.5;
+  p.Ag = firstN ? clamp((agree / firstN - 0.3) / 0.6, 0, 1) : 0.5;
+  return p;
+}
+
+// ---------- a result as a link ----------
+// Everything a result is made from fits in the address: the reading (each leaning as a whole percent), its colours,
+// the dice it was made with (a seed), and which photos were shown (for the credits). Opening the link makes the
+// same piece and the same sound again, with nothing recorded anywhere: it is all in the link itself, after the #.
+//   #v=1&seed=…&p=L40.Sa34.…&c=hue.sat.light.weight~…&ph=photo numbers in base 36
+const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag'];
+let resultSeed = 0, sharedPhotos = null;
+const pct = x => Math.round(clamp(+x || 0, 0, 1) * 100) / 100;
+function tidyProfile(p) {   // the reading at the precision a link keeps, so the first showing and every reopening match
+  const q = {};
+  for (const k of PK) q[k] = p[k] === undefined ? 0.5 : pct(p[k]);
+  q.palette = (p.palette || []).slice(0, 4).map(c => ({h: Math.round(c.h) % 360, s: pct(c.s), l: pct(c.l), w: pct(c.w)}));
+  q.hue = q.palette.length ? q.palette[0].h : null;
+  return q;
+}
+// a seeded stand-in for Math.random while a result is designed, so the same seed gives the same choices
+function withSeed(seed, fn) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const keep = Math.random; Math.random = rnd;
+  try { return fn(); } finally { Math.random = keep; }
+}
+function shownPhotos() {
+  if (sharedPhotos) return sharedPhotos;
+  const seen = new Map();
+  for (const r of plan) if (r) for (const o of r.opts) if (!o.abstract && !seen.has(o.src)) { const q = ALL.find(x => x.src === o.src); if (q) seen.set(o.src, q); }
+  return [...seen.values()];
+}
+function resultLink() {
+  const p = profile;
+  const parts = ['v=1', 'seed=' + resultSeed.toString(36),
+    'p=' + PK.map(k => k + Math.round(p[k] * 100)).join('.'),
+    'c=' + p.palette.map(c => [c.h, Math.round(c.s * 100), Math.round(c.l * 100), Math.round(c.w * 100)].join('.')).join('~'),
+    'ph=' + shownPhotos().map(q => ALL.indexOf(q).toString(36)).join('.')];
+  return location.origin + location.pathname + '#' + parts.join('&');
+}
+function readLink(hash) {
+  const q = Object.fromEntries(hash.replace(/^#/, '').split('&').map(s => { const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), decodeURIComponent(s.slice(i + 1))]; }));
+  if (q.v !== '1' || !q.p) return null;
+  const p = {};
+  for (const bit of q.p.split('.')) { const m = /^([A-Za-z]+?)(\d{1,3})$/.exec(bit); if (m && PK.includes(m[1])) p[m[1]] = clamp(+m[2] / 100, 0, 1); }
+  for (const k of PK) if (p[k] === undefined) p[k] = 0.5;
+  p.palette = (q.c || '').split('~').filter(Boolean).slice(0, 4).map(s => { const [h, sa, l, w] = s.split('.').map(Number); return {h: ((h % 360) + 360) % 360, s: clamp(sa / 100, 0, 1), l: clamp(l / 100, 0, 1), w: clamp(w / 100, 0, 1)}; })
+    .filter(c => [c.h, c.s, c.l, c.w].every(isFinite));
+  p.hue = p.palette.length ? p.palette[0].h : null;
+  const photos = (q.ph || '').split('.').filter(Boolean).map(s => ALL[parseInt(s, 36)]).filter(x => x && !x.abstract);
+  return {p, seed: parseInt(q.seed || '0', 36) >>> 0, photos};
+}
+// opened from a link: straight to that result, no camera, no rounds
+function openShared(r) {
+  sharedPhotos = r.photos;
+  el('intro').style.display = 'none';
+  el('again').textContent = 'Make your own';
+  startReveal(r);
+}
+addEventListener('hashchange', () => { if (/[#&]v=1/.test(location.hash) && (phase !== 'reveal' || location.href !== resultLink())) location.reload(); });
+
+// ---------- reveal ----------
+// The creature is left on the page to live its own life; the eyes are done, so the tracker is paused, and the
+// only other things on screen are ordinary buttons to keep it or start again.
+function startReveal(shared) {
+  // the reading happens here, all at once, and the egg opens. A result opened from a link brings its reading and
+  // its dice with it instead, so it comes out exactly the same.
+  profile = shared ? shared.p : tidyProfile(readProfile());
+  resultSeed = shared ? shared.seed : (Math.random() * 2147483647) >>> 0;
+  art.setTempo(0.7 + 0.7 * profile.Qk);   // eyes quick to land make a quick creature
+  withSeed(resultSeed, () => art.hatch(designFor(profile)));
+  if (!shared) try { history.replaceState(null, '', resultLink()); } catch (err) {}   // the address is now this result's link
+  setPhase('reveal');
+  el('reveal').classList.add('on');
+  setTimeout(() => el('reveal').classList.add('show'), 6200);
+  if (mode === 'gaze') { setCamera(false); try { window.webgazer.pause(); } catch (err) {} }
+  // and a sound from the same reading, to play on the keyboard
+  if (window.VibeSynth) { patch = VibeSynth.design(profile); playHint(); }
+}
+// start over with a new creature, straight from the centre dot (the eyes are already learned)
+function again() {
+  // a result opened from someone's link: the eyes have not been learned here, so start from the beginning
+  if (mode === 'intro') { location.href = location.pathname; return; }
+  try { history.replaceState(null, '', location.pathname); } catch (err) {}
+  if (mode === 'gaze') try { window.webgazer.resume(); } catch (err) {}
+  round = 0; glimpses = []; profile = null; art = newArt(); makePlan();
+  el('reveal').classList.remove('on', 'show');
+  if (!calib) calib = {samples: 0, lastRec: 0, nearSince: 0};
+  calib.nearSince = 0; setPhase('center');
+}
+el('again').addEventListener('click', () => { showCredits(false); stopSynth(); again(); });
+
+// ---------- the sound to play ----------
+// The keys are Logic's Musical Typing: A W S E D F T G Y H U J K O L P ; ' are C up to the F an octave and a bit
+// above (A is C3, middle C); Z / X shift the octave, C / V the velocity, 1 / 2 bend the pitch down / up while held,
+// 3 to 8 set the modulation (vibrato) from none to full, Tab holds the sustain pedal.
+const KEYMAP = {KeyA: 0, KeyW: 1, KeyS: 2, KeyE: 3, KeyD: 4, KeyF: 5, KeyT: 6, KeyG: 7, KeyY: 8, KeyH: 9, KeyU: 10, KeyJ: 11,
+  KeyK: 12, KeyO: 13, KeyL: 14, KeyP: 15, Semicolon: 16, Quote: 17};
+const NOTE_NAMES = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+let patch = null, synth = null, octave = 0, velocity = 100;
+const down = new Map();   // key code -> midi note it started
+function playing() { return phase === 'reveal' && patch && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)); }
+function ensureSynth() {
+  if (!ac) startAudio();
+  if (!ac) return null;
+  if (ac.state === 'suspended') ac.resume();
+  if (!synth) synth = VibeSynth.create(ac, patch);
+  return synth;
+}
+function stopSynth() { down.clear(); if (synth) synth.close(); synth = null; patch = null; octave = 0; velocity = 100; const h = el('playhint'); if (h) h.classList.remove('on'); }
+// a quiet line above the buttons: the sound's name and how to play it; it briefly shows the octave or velocity
+// when those change
+{
+  const st = document.createElement('style');
+  st.textContent = `#playhint{margin:0 0 10px 2px;font:11px/1.5 Manrope,system-ui,sans-serif;letter-spacing:.06em;color:var(--quiet);display:none}
+#playhint.on{display:block}
+#playhint b{font-weight:500;color:var(--ink)}
+#playhint .kbd{opacity:.8}
+@media (hover:none) and (pointer:coarse){#playhint{display:none!important}}`;
+  document.head.appendChild(st);
+  const h = document.createElement('p'); h.id = 'playhint'; h.setAttribute('aria-live', 'polite');
+  el('reveal').prepend(h);
+}
+let hintTimer = 0;
+function playHint(flash) {
+  const h = el('playhint'); if (!h || !patch) return;
+  h.replaceChildren();
+  const b = document.createElement('b'); b.textContent = patch.name;
+  const k = document.createElement('span'); k.className = 'kbd';
+  k.textContent = flash || ' · play it on the keys A S D F G H J K L (W E T Y U for sharps) · Z X octave';
+  h.append(b, k);
+  h.classList.add('on');
+  clearTimeout(hintTimer);
+  if (flash) hintTimer = setTimeout(() => playHint(), 1400);
+}
+addEventListener('keydown', e => {
+  if (!playing() || e.metaKey || e.ctrlKey || e.altKey) return;
+  const code = e.code;
+  if (code in KEYMAP) {
+    e.preventDefault();
+    if (e.repeat || down.has(code)) return;
+    const m = clamp(60 + octave * 12 + KEYMAP[code], 0, 127), s = ensureSynth(); if (!s) return;
+    down.set(code, m); s.noteOn(m, velocity);
+    if (art.pulse) art.pulse(velocity / 127);
+    return;
+  }
+  if (e.repeat) { if (code === 'Tab') e.preventDefault(); return; }
+  if (code === 'KeyZ' || code === 'KeyX') {
+    octave = clamp(octave + (code === 'KeyX' ? 1 : -1), -3, 3);
+    playHint(' · octave C' + (3 + octave));
+  } else if (code === 'KeyC' || code === 'KeyV') {
+    velocity = clamp(velocity + (code === 'KeyV' ? 20 : -20), 20, 127);
+    playHint(' · velocity ' + velocity);
+  } else if (code === 'Digit1' || code === 'Digit2') {
+    const s = ensureSynth(); if (s) s.bend(code === 'Digit1' ? -2 : 2);
+  } else if (/^Digit[3-8]$/.test(code)) {
+    const x = (+code.slice(5) - 3) / 5, s = ensureSynth(); if (s) s.mod(x);
+    playHint(' · modulation ' + Math.round(x * 100) + '%');
+  } else if (code === 'Tab') {
+    // only while nothing on the page has the keyboard focus, so Tab still moves between the buttons otherwise
+    if (document.activeElement && document.activeElement !== document.body && document.activeElement !== cv) return;
+    e.preventDefault(); const s = ensureSynth(); if (s) s.sustain(true);
+  }
+});
+addEventListener('keyup', e => {
+  const code = e.code;
+  if (down.has(code)) { const m = down.get(code); down.delete(code); if (synth) synth.noteOff(m); return; }
+  if (!synth) return;
+  if (code === 'Digit1' || code === 'Digit2') synth.bend(0);
+  else if (code === 'Tab') synth.sustain(false);
+});
+// let go of everything if the page loses the keyboard (otherwise a note would hang)
+addEventListener('blur', () => { down.clear(); if (synth) synth.allOff(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { down.clear(); if (synth) synth.allOff(); } });
+
+// ---------- credits ----------
+// A quiet "photos" link beside the buttons; it opens a small list of the photographs this run showed, each with its
+// author and licence, linked to its page on Wikimedia Commons.
+{
+  const st = document.createElement('style');
+  st.textContent = `#reveal button.quietlink{border:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--quiet);font-size:11px;letter-spacing:.08em;padding:0 8px;text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:4px}
+#reveal button.quietlink:hover{background:none;color:var(--ink)}
+#credits{left:max(16px,env(safe-area-inset-left,0px));bottom:76px;width:min(360px,calc(100% - 32px));max-height:min(46vh,420px);overflow:auto;display:none;padding:14px 18px;font:12px/1.5 Manrope,system-ui,sans-serif;color:var(--quiet);z-index:3}
+#credits.on{display:block}
+#credits p{margin:0 0 8px;color:var(--ink);font-size:12px}
+#credits ol{margin:0;padding:0;list-style:none}
+#credits li{margin:0 0 4px}
+#credits a{color:inherit;text-decoration-color:var(--edge);text-underline-offset:3px}
+#credits a:hover{color:var(--ink)}`;
+  document.head.appendChild(st);
+  const btn = document.createElement('button');
+  btn.type = 'button'; btn.id = 'creditsBtn'; btn.className = 'quietlink'; btn.textContent = 'photos';
+  btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'credits');
+  el('again').after(btn);
+  const box = document.createElement('div');
+  box.className = 'panel'; box.id = 'credits'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Photo credits');
+  el('reveal').before(box);
+  btn.addEventListener('click', () => showCredits(!box.classList.contains('on')));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('on')) { showCredits(false); btn.focus(); } });
+}
+function showCredits(on) {
+  const box = el('credits'), btn = el('creditsBtn');
+  if (!box) return;
+  if (on) {
+    const seen = new Map(shownPhotos().map(p => [p.src, p]));
+    box.replaceChildren();
+    const head = document.createElement('p'); head.textContent = 'Photographs from Wikimedia Commons'; box.appendChild(head);
+    const ol = document.createElement('ol');
+    for (const p of seen.values()) {
+      const li = document.createElement('li'), a = document.createElement('a');
+      a.href = p.page || '#'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = p.name;
+      li.append(a, ' · ' + (p.by || 'unknown') + ', ' + (p.license || ''));
+      ol.appendChild(li);
+    }
+    box.appendChild(ol);
+  }
+  box.classList.toggle('on', on);
+  btn.setAttribute('aria-expanded', String(on));
+}
+const NAME = 'drawn-creature.png';
+const shot = () => new Promise((ok, fail) => { try { cv.toBlob(b => b ? ok(b) : fail(new Error('empty')), 'image/png'); } catch (err) { fail(err); } });
+function download(b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = NAME; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+// sharing is a link to this exact result (see "a result as a link"), not a picture of it: the share sheet where the
+// device has one, otherwise the link is copied
+el('share').hidden = false;
+el('share').textContent = 'Share link';
+let shareTimer = 0;
+el('share').addEventListener('click', async () => {
+  const url = resultLink(), b = el('share');
+  const say = t => { b.textContent = t; clearTimeout(shareTimer); shareTimer = setTimeout(() => { b.textContent = 'Share link'; }, 2200); };
+  if (navigator.share && matchMedia('(hover:none) and (pointer:coarse)').matches) {
+    try { await navigator.share({title: document.title, url}); return; } catch (err) { if (err.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(url); say('Link copied'); }
+  catch (err) { window.prompt('Copy this link:', url); }
+});
+el('save').addEventListener('click', () => shot().then(download, () => { el('save').textContent = 'Could not save'; }));
+
+// ---------- drawing ----------
+function draw(now) {
+  ctx.fillStyle = BG; ctx.fillRect(0, 0, W, H);
+  const age = now - phaseAt;
+  if (phase === 'calib') drawCalib(now);
+  else if (phase === 'check') drawCheck(now);
+  else if (phase === 'center') {
+    world(now, VEIL);
+    const k = smooth(Math.min(1, age / 500)), pulse = 0.5 + 0.5 * Math.sin(now / 380);
+    ctx.globalAlpha = k * 0.16; ctx.fillStyle = DOT;
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, 12 + 6 * pulse, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = k * 0.8; ctx.beginPath(); ctx.arc(W / 2, H / 2, 4.5, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  } else if (phase === 'show') {
+    // nothing on screen answers the eyes: the four just come up, slowly settle, and go
+    const k = smooth(Math.min(1, age / 350)), drift = Math.min(1, age / GLIMPSE);
+    for (let q = 0; q < 4; q++) {
+      const p = plan[round].opts[show.layout[q]], r = quadRect(q), g = 3;
+      ctx.globalAlpha = k;
+      paint(p, r.x + g, r.y + g, r.w - 2 * g, r.h - 2 * g, 1.07 - 0.05 * drift);
+    }
+    ctx.globalAlpha = 1;
+  } else if (phase === 'fade') {
+    world(now, VEIL);
+    const k = 1 - smooth(Math.min(1, age / 600));
+    if (k > 0) for (let q = 0; q < 4; q++) {
+      const p = plan[round].opts[show.layout[q]], r = quadRect(q);
+      ctx.globalAlpha = k; paint(p, r.x + 3, r.y + 3, r.w - 6, r.h - 6, 1.02);
+    }
+    ctx.globalAlpha = 1;
+  } else if (phase === 'reveal') {
+    // the veil lifts and the creature is left on the page to live its own life
+    const t = age / 1000;
+    // the egg cracks open first (about a second); only then do the name and the taped picture come up
+    world(now, VEIL * (1 - smooth(Math.min(1, t / 1.5))), smooth(Math.max(0, Math.min(1, (t - 1.6) / 2))));
+  }
+}
+
+// ---------- eyes ----------
+function readEyes(now) {
+  let pos = null;
+  try { const tr = window.webgazer.getTracker(); pos = tr && tr.getPositions(); } catch (err) {}
+  if (!pos || pos.length < 400 || pos === eye.ref) return;
+  eye.ref = pos;
+  const d = (a, b) => Math.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1]);
+  const ear = ((d(160, 144) + d(158, 153)) / (2 * d(33, 133)) + (d(385, 380) + d(387, 373)) / (2 * d(362, 263))) / 2;
+  if (!isFinite(ear) || ear <= 0) return;
+  eye.ear = ear; eye.seenAt = now;
+  if (!eye.base) eye.base = ear;
+  if (!eye.closed) {
+    if (ear > eye.base * 0.85) eye.base += (ear - eye.base) * 0.04;
+    if (ear < eye.base * 0.72) { eye.closed = true; eye.closedAt = now; }
+  } else if (ear > eye.base * 0.84 || now - eye.closedAt > 1500) eye.closed = false;
+}
+const canRecord = now => !eye.closed && now - eye.seenAt < 500 && !place.bad;
+
+// The camera picture stays hidden while the face is seen and in a good place. It appears, with its box and
+// a line saying what to do, only when the face is lost or has drifted, and goes again once it is back.
+const place = {bad: false, since: 0};
+function faceInPlace(now) {
+  if (now - eye.seenAt > 700) return false;
+  const v = document.getElementById('webgazerVideoFeed'), p = eye.ref;
+  if (!v || !v.videoWidth || !p) return true;
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const q of p) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+  const vw = v.videoWidth, vh = v.videoHeight;
+  if (x1 > vw * 1.3 || y1 > vh * 1.3) return true;   // not in video pixels: only being seen can be judged
+  const cx = (x0 + x1) / 2 / vw, cy = (y0 + y1) / 2 / vh, fw = (x1 - x0) / vw;
+  return cx > 0.22 && cx < 0.78 && cy > 0.18 && cy < 0.82 && fw > 0.12 && fw < 0.7;
+}
+function watchPlace(now) {
+  const active = mode === 'gaze' && phase !== 'intro' && phase !== 'reveal';
+  const ok = !active || faceInPlace(now);
+  if (ok === !place.bad) { place.since = 0; return; }
+  if (!place.since) place.since = now;
+  // quick to come back, a little slower to complain
+  if (!active || now - place.since > (place.bad ? 500 : 900)) {
+    place.bad = !place.bad; place.since = 0;
+    if (active || !place.bad) setCamera(place.bad);
+    el('place').classList.toggle('on', place.bad);
+  }
+}
+function rec(x, y) { try { window.webgazer.recordScreenPosition(x, y, 'click'); calib.samples++; } catch (err) {} }
+
+// Calibration: dots across the screen, looked at in turn. Decisions are made by quarter, so the quarter
+// centres are taught too. Then a check: a dot in each quarter, and the eyes must be seen in that quarter
+// before the rounds start. Quarters that fail are taught again and re-checked; if that keeps failing, the
+// model is cleared and calibration starts over, and after that the person is asked to adjust and try again.
+const QC = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]];   // quarter centres, as fractions
+const CHECK_HOLD = 0.9, CHECK_LIMIT = 4500, FIXES = 2;
+let check = null, tries = {fixes: 0, resets: 0};
+function startCalib(now, pts, after) {
+  if (!pts) {
+    pts = [];
+    for (const y of [0.14, 0.5, 0.86]) for (const x of [0.1, 0.5, 0.9]) pts.push([x, y]);
+    pts.push(...QC);
+    shuffle(pts);
+  }
+  calib = {pts, i: 0, born: now, lastRec: 0, samples: calib ? calib.samples : 0, nearSince: 0, after: after || [0, 1, 2, 3]};
+  setPhase('calib');
+}
+function startCheck(now, quads) {
+  check = {queue: shuffle(quads.slice()), i: 0, born: now, prog: 0, passed: [], failed: [], flash: 0};
+  setPhase('check');
+}
+function finishCheck(now) {
+  const failed = check.failed;
+  if (!failed.length) { tries = {fixes: 0, resets: 0}; check = null; calib.nearSince = 0; setPhase('center'); return; }
+  if (tries.fixes < FIXES) {
+    // teach the failed quarters again: their centre and two points either side
+    tries.fixes++;
+    const pts = [];
+    for (const q of failed) { const [x, y] = QC[q]; pts.push([x, y], [x - 0.12, y - 0.1], [x + 0.12, y + 0.1]); }
+    startCalib(now, shuffle(pts), failed);
+  } else if (tries.resets < 1) {
+    tries.resets++; tries.fixes = 0;
+    try { window.webgazer.clearData(); } catch (err) {}
+    startCalib(now);
+  } else stuck();
+}
+// It could not learn the eyes well enough: say what usually helps, and let them start over.
+function stuck() {
+  tries = {fixes: 0, resets: 0}; check = null;
+  place.bad = false; place.since = 0; el('place').classList.remove('on');
+  setPhase('intro'); setCamera(true);   // here the camera stays up, so they can see how they sit before trying again
+  el('introMsg').textContent = 'We couldn’t follow your eyes well enough. More light on your face and keeping your head still usually helps.';
+  el('intro').style.display = ''; el('begin').disabled = false;
+}
+function tickCalib(now, dt) {
+  if (phase === 'calib') {
+    const c = calib, age = now - c.born, [px, py] = c.pts[c.i];
+    if (age >= 500 && age <= 1500 && now - c.lastRec >= 80 && canRecord(now)) { c.lastRec = now; rec(px * W, py * H); }
+    if (age > 1650) {
+      c.i++; c.born = now;
+      if (c.i >= c.pts.length) startCheck(now, c.after);
+    }
+  } else if (phase === 'check') {
+    // nothing is recorded here: this only measures the model
+    const k = check, q = k.queue[k.i], age = now - k.born;
+    if (place.bad && !k.flash) { k.born += dt * 1000; return; }   // a lost face is not a failed quarter
+    if (k.flash) { if (now - k.flash > 450) { k.i++; k.born = now; k.prog = 0; k.flash = 0; if (k.i >= k.queue.length) finishCheck(now); } return; }
+    if (age > 500) {
+      const at = ptr.in ? quadOf(ptr.x, ptr.y) : -1;
+      k.prog = at === q ? k.prog + dt : Math.max(0, k.prog - dt * 0.5);
+      if (k.prog >= CHECK_HOLD) { k.passed.push(q); k.flash = now; ping(); }
+      else if (age > CHECK_LIMIT) { k.failed.push(q); k.flash = now; }
+    }
+  } else if (phase === 'center' && mode === 'gaze') {
+    // the centre point between rounds doubles as a quiet top-up for the model
+    const age = now - phaseAt;
+    if (age >= 450 && age <= 1500 && now - calib.lastRec >= 120 && canRecord(now)) { calib.lastRec = now; rec(W / 2, H / 2); }
+  }
+}
+function dot(x, y, age, fade, ring) {
+  const k = smooth(Math.min(1, age / 300));
+  ctx.globalAlpha = 0.16 * k * fade; ctx.fillStyle = DOT;
+  ctx.beginPath(); ctx.arc(x, y, 14 + 5 * Math.sin(age / 200), 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.85 * k * fade; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+  if (ring > 0) {
+    ctx.globalAlpha = 0.7 * fade; ctx.strokeStyle = DOT; ctx.lineWidth = 3; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, ring)); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawCalib(now) {
+  const c = calib, age = now - c.born, [px, py] = c.pts[c.i];
+  dot(px * W, py * H, age, 1 - smooth(Math.max(0, (age - 1450) / 200)), 0);
+}
+function drawCheck(now) {
+  const k = check; if (!k || k.i >= k.queue.length) return;
+  const q = k.queue[k.i], [fx, fy] = QC[q], age = now - k.born;
+  // a faint wash over the quarter the eyes are in, so it is plain whether the right one is being seen
+  const at = ptr.in ? quadOf(ptr.x, ptr.y) : -1;
+  if (at >= 0 && !k.flash) { const r = quadRect(at); ctx.fillStyle = at === q ? `rgba(${DOTRGB},0.06)` : `rgba(${DOTRGB},0.035)`; ctx.fillRect(r.x, r.y, r.w, r.h); }
+  if (k.flash) {
+    const f = (now - k.flash) / 450, ok = k.passed.includes(q);
+    if (ok) { ctx.globalAlpha = 0.35 * (1 - f); ctx.fillStyle = DOT; ctx.beginPath(); ctx.arc(fx * W, fy * H, 26 + 30 * f, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1; }
+    dot(fx * W, fy * H, 1000, 1 - f, ok ? 1 : 0);
+  } else dot(fx * W, fy * H, age, 1, k.prog / CHECK_HOLD);
+}
+
+// One Euro filter: steady while the eyes rest, quick to follow a real jump.
+function makeEuro(minCut, beta, dCut) { return {minCut, beta, dCut, x: null, dx: 0, t: 0}; }
+function euro(f, v, t) {
+  if (f.x === null) { f.x = v; f.t = t; f.dx = 0; return v; }
+  const dt = Math.max(0.001, (t - f.t) / 1000); f.t = t;
+  const al = cut => 1 / (1 + 1 / (2 * Math.PI * cut * dt));
+  f.dx += al(f.dCut) * ((v - f.x) / dt - f.dx);
+  f.x += al(f.minCut + f.beta * Math.abs(f.dx)) * (v - f.x);
+  return f.x;
+}
+const eu = {x: makeEuro(0.8, 0.002, 1), y: makeEuro(0.8, 0.002, 1)};
+function onGaze(data) {
+  if (!data || mode !== 'gaze' || eye.closed) return;
+  const now = performance.now(), x = data.x, y = data.y;
+  if (!isFinite(x) || !isFinite(y) || x < -200 || y < -200 || x > W + 200 || y > H + 200) return;
+  if (!gz.has || now - gz.t > 700) { eu.x.x = null; eu.y.x = null; gz.has = true; }
+  ptr.x = Math.max(0, Math.min(W, euro(eu.x, x, now))); ptr.y = Math.max(0, Math.min(H, euro(eu.y, y, now)));
+  gz.t = now; ptr.t = now; ptr.in = true;
+}
+function setCamera(on) { cameraOn = on; try { window.webgazer.showVideoPreview(on); window.webgazer.showFaceFeedbackBox(on); } catch (err) {} }
+
+// What the camera permission is right now: 'granted', 'denied', 'prompt', or 'unknown' where the browser won't say.
+async function cameraPermission() {
+  try { return (await navigator.permissions.query({name: 'camera'})).state; } catch (err) { return 'unknown'; }
+}
+const ASK = 'Your browser will ask to use your camera. Choose Allow.';
+const BLOCKED = 'The camera is blocked for this page. Allow it from the camera icon in the address bar, then press Begin again.';
+async function startEyes() {
+  const btn = el('begin'), msg = el('introMsg');
+  btn.disabled = true;
+  if (mode === 'gaze') {
+    // the tracker is already running (calibration failed before): clear what it learned and start again
+    try { window.webgazer.clearData(); } catch (err) {}
+    msg.textContent = ''; el('intro').style.display = 'none'; setCamera(false);
+    startCalib(performance.now());
+    return;
+  }
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no-camera-api');
+    const perm = await cameraPermission();
+    if (perm === 'denied') throw new Error('blocked');
+    msg.textContent = perm === 'granted' ? '' : ASK;
+    // ask for the camera ourselves first, so the browser's question appears straight away and a refusal is caught here
+    try { (await navigator.mediaDevices.getUserMedia({video: true})).getTracks().forEach(t => t.stop()); }
+    catch (err) { throw new Error(err && (err.name === 'NotAllowedError' || err.name === 'SecurityError') ? 'blocked' : 'no-camera'); }
+    msg.textContent = '';
+    if (!window.webgazer) {
+      await new Promise((ok, fail) => { const s = document.createElement('script'); s.src = WEBGAZER_URL; s.onload = ok; s.onerror = () => fail(new Error('load')); document.head.appendChild(s); });
+    }
+    const wg = window.webgazer;
+    wg.params.faceMeshSolutionPath = FACE_MESH_PATH;
+    wg.saveDataAcrossSessions(false); wg.setRegression('ridge'); wg.applyKalmanFilter(true); wg.setGazeListener(onGaze);
+    await wg.begin();
+    try { wg.removeMouseEventListeners(); wg.showPredictionPoints(false); wg.showFaceOverlay(false); } catch (err) {}
+    setCamera(false);   // shown again only if the face needs putting back in place
+    mode = 'gaze'; el('intro').style.display = 'none'; startAudio();
+    startCalib(performance.now());
+  } catch (err) {
+    const m = err && err.message;
+    const why = m === 'blocked' ? BLOCKED
+      : m === 'no-camera' ? 'No camera could be found. Connect one, then press Begin again.'
+      : m === 'load' ? 'The eye tracker could not be loaded. Check your connection, then press Begin again.'
+      : m === 'no-camera-api' ? 'This browser cannot reach a camera here. Open the page from localhost in Chrome.'
+      : 'The eye tracker could not start (' + String(m || err).slice(0, 120) + '). Press Begin to try again.';
+    console.error(err);
+    try { window.webgazer && window.webgazer.end(); } catch (e2) {}
+    msg.textContent = why;
+    btn.disabled = false;
+  }
+}
+el('begin').addEventListener('click', startEyes);
+// testing only, with no camera: drawnMouse() runs the rounds on the mouse pointer instead
+window.drawnMouse = () => {
+  mode = 'mouse'; el('intro').style.display = 'none'; startAudio();
+  calib = {samples: 0, lastRec: 0, nearSince: 0};
+  setPhase('center');
+};
+cv.addEventListener('pointermove', ev => {
+  if (mode !== 'mouse') return;
+  const r = cv.getBoundingClientRect();
+  ptr.x = ev.clientX - r.left; ptr.y = ev.clientY - r.top; ptr.in = true; ptr.t = performance.now();
+});
+cv.addEventListener('pointerleave', () => { if (mode === 'mouse') ptr.in = false; });
+
+// ---------- sound: a soft chime per pick, rising through the rounds; small cartoon noises at the end ----------
+let ac = null;
+function sfx(kind) {
+  if (!ac) return;
+  const t = ac.currentTime, out = ac.createGain(); out.gain.value = 0.5; out.connect(ac.destination);
+  const tone = (type, f0, f1, dur, vol, delay = 0) => {
+    const o = ac.createOscillator(), g = ac.createGain(), s = t + delay;
+    o.type = type; o.frequency.setValueAtTime(f0, s); o.frequency.exponentialRampToValueAtTime(f1, s + dur);
+    g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(vol, s + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, s + dur);
+    o.connect(g).connect(out); o.start(s); o.stop(s + dur + 0.02);
+  };
+  const noise = (dur, vol, freq) => {
+    const n = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; g.gain.value = vol;
+    src.connect(f).connect(g).connect(out); src.start(t);
+  };
+  switch (kind) {
+    case 'boop': tone('sine', 520, 260, 0.18, 0.18); break;
+    case 'boing': tone('triangle', 140, 420, 0.28, 0.16); tone('sine', 300, 90, 0.3, 0.06, 0.05); break;
+    case 'pop': tone('sine', 900, 1500, 0.07, 0.12); break;
+    case 'whistle': tone('sine', 1200, 1900, 0.9, 0.06); tone('sine', 1205, 1910, 0.9, 0.04); break;
+    case 'bell': tone('triangle', 1568, 1560, 0.5, 0.08); tone('triangle', 1568, 1560, 0.5, 0.08, 0.22); break;
+    case 'clack': for (let i = 0; i < 6; i++) tone('square', 1800, 900, 0.03, 0.04, i * 0.11); break;
+    case 'zap': tone('sawtooth', 1400, 120, 0.25, 0.06); break;
+    case 'whoosh': noise(0.6, 0.5, 700); break;
+    case 'swell':   // the light blooming: a low chord that rises and fades
+      for (const [f, d] of [[196, 0], [293.66, 0.12], [392, 0.24], [587.33, 0.4]]) { tone('sine', f * 0.98, f, 3.2, 0.05, d); tone('sine', f * 1.003, f * 1.004, 3.2, 0.03, d + 0.02); }
+      break;
+  }
+}
+function startAudio() { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) {} }
+function ping() {   // a quiet tick when a quarter passes the check
+  if (!ac) return;
+  const t = ac.currentTime, o = ac.createOscillator(), g = ac.createGain();
+  o.type = 'sine'; o.frequency.value = 880;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.03, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 0.55);
+}
+function chime(i) {
+  if (!ac) return;
+  const f = [392, 440, 493.88, 523.25, 587.33, 659.25, 698.46, 783.99, 880][i % 9], t = ac.currentTime;
+  for (const [mul, vol] of [[1, 0.06], [2, 0.02]]) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = f * mul;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + 2.5);
+  }
+}
+
+function resize() {
+  const box = cv.getBoundingClientRect();
+  const nW = Math.max(1, box.width), nH = Math.max(1, box.height);
+  dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(nW * dpr); cv.height = Math.round(nH * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  W = nW; H = nH;
+}
+
+let last = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - (last || now)) / 1000); last = now;
+  if (mode === 'gaze' && now - gz.t > 700) ptr.in = false;
+  if (phase === 'center' || phase === 'show' || phase === 'fade') tickRounds(now, dt);
+  draw(now);
+  requestAnimationFrame(frame);
+}
+
+makePlan();
+// the creature's handwriting is only used on the canvas, so ask for it now rather than when the first word is drawn
+if (document.fonts) for (const f of STYLE === 'minimal' || ENGINE !== window.CreatureArt ? ['300 24px Manrope'] : ['400 24px Gaegu', '700 24px Gaegu']) document.fonts.load(f).catch(() => {});
+resize();
+new ResizeObserver(() => resize()).observe(el('stage'));
+setPhase('intro');
+requestAnimationFrame(frame);
+let lastTick = 0;
+setInterval(() => {
+  const now = performance.now(), dt = Math.min(0.1, (now - (lastTick || now)) / 1000); lastTick = now;
+  if (mode === 'gaze' && phase !== 'reveal') { readEyes(now); watchPlace(now); tickCalib(now, dt); }
+}, 20);
+// testing only: the state of things, and the reading a given set of glimpses would give
+window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats});
+// testing only: a pretend viewer. appeal(item, {tags, f}) says how much a picture draws them; their eyes share each
+// glimpse out by that (sharper with focus), and the run is picked and read exactly as a real one would be.
+window.drawnSim = async (appeal, focus = 4) => {
+  const t0 = performance.now();
+  while (ready.size < PHOTO_N && performance.now() - t0 < 30000) await new Promise(ok => setTimeout(ok, 200));
+  const keepPlan = plan, keepG = glimpses, keepShown = new Set(shown), keepCrops = new Map(cropsMade);
+  plan = []; glimpses = []; shown.clear(); cropsMade.clear();
+  for (let r = 0; r < GLIMPSES; r++) {
+    plan[r] = pickGlimpse(r);
+    const items = plan[r].opts, ap = items.map(it => appeal(it, {tags: Object.fromEntries(MOODS.map((m, i) => [m, tagsOf(it)[i]])), f: feats.get(it.src) || {}}));
+    const ex = ap.map(a => Math.exp(a * focus + Math.random() * 0.4)), s = ex.reduce((x, y) => x + y, 0), dwell = ex.map(e => e / s * 3.3);
+    const firstQ = dwell.indexOf(Math.max(...dwell));
+    glimpses.push({items, dwell, visits: dwell.map(d => d > 0.2 ? 1 : 0), firstQ, firstAt: 420, switches: 3, edge: 0.4, seen: 3.3});
+  }
+  const p = readProfile(), out = {rounds: plan.map(r => r.opts.map(o => o.name + (o.crop ? '*' : ''))), p, design: designFor(p), plan, glimpses};
+  plan = keepPlan; glimpses = keepG; shown.clear(); keepShown.forEach(s => shown.add(s));
+  cropsMade.clear(); keepCrops.forEach((v, k) => cropsMade.set(k, v));
+  return out;
+};
+window.drawnRead = gs => { const keep = glimpses; glimpses = gs; const p = readProfile(); glimpses = keep; return {p, parts: designFor(p)}; };
+// testing only: a pretend run (as drawnSim) that goes on to the last screen, as if the eyes had done it
+window.drawnSimReveal = async (appeal, focus = 4) => {
+  const r = await window.drawnSim(appeal, focus);
+  mode = 'mouse'; el('intro').style.display = 'none';
+  plan = r.plan; glimpses = r.glimpses; round = GLIMPSES;
+  startReveal();
+  return resultLink();
+};
+window.drawnResult = () => ({link: phase === 'reveal' ? resultLink() : null, seed: resultSeed, profile, patch, name: art.name && art.name()});
+
+// opened from a result's link: show that result
+{ const r = /[#&]v=1/.test(location.hash) && readLink(location.hash); if (r) openShared(r); }
+}

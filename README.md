@@ -1,0 +1,40 @@
+# Drawn
+
+An eye-tracked art piece. You look at four pictures at a time for a few rounds; nothing is chosen. From how your
+eyes moved, and what they kept returning to, it makes a field of moving light, and a synthesiser sound to match
+that you can play on your computer keyboard. Each result has its own link, so it can be shared and reopened exactly.
+
+The camera is used only in your browser to follow your eyes (with [WebGazer](https://webgazer.cs.brown.edu/));
+nothing is recorded or sent anywhere. A result link holds everything needed to remake it, after the `#`.
+
+## Playing the sound
+
+On the last screen, the keys follow Logic Pro's Musical Typing: `A W S E D F T G Y H U J K O L P ; '` play notes
+(A is C3), `Z` / `X` change octave, `C` / `V` velocity, `1` / `2` bend the pitch, `3`–`8` set modulation,
+and `Tab` holds sustain.
+
+## Running it locally
+
+The camera needs `localhost` or HTTPS. On Windows:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File docs\serve.ps1
+```
+
+then open http://localhost:8765/.
+
+## Files
+
+The site is the `docs/` folder (GitHub Pages publishes it as it is; there is no build step).
+
+- `docs/index.html`: the page
+- `docs/creature-page.js`: the eyes, the rounds, the reading, the last screen, the sound and the links
+- `docs/aura-art.js`: the moving light (one WebGL shader)
+- `docs/synth.js`: the synthesiser
+- `docs/creature-art.js`: draws the plain shape and colour pictures in the rounds
+- `docs/world-photos.js`, `docs/more-photos.js`: the photographs
+
+## Photographs
+
+The photographs are from Wikimedia Commons and are loaded from there; each keeps its author and licence
+(CC BY, CC BY-SA, CC0 or public domain), listed in the two photo files and shown under "photos" on the last screen.
