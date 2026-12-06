@@ -378,6 +378,7 @@ function readProfile() {
 // only ever go on the end of ALL, so the photo numbers in old links still point at the same photos.
 const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag'];
 let resultSeed = 0, resultV = LINK_V, sharedPhotos = null;
+const resultNumber = () => '#' + resultSeed;
 const pct = x => Math.round(clamp(+x || 0, 0, 1) * 100) / 100;
 function tidyProfile(p) {   // the reading at the precision a link keeps, so the first showing and every reopening match
   const q = {};
@@ -436,10 +437,14 @@ function startReveal(shared) {
   // the reading happens here, all at once, and the egg opens. A result opened from a link brings its reading and
   // its dice with it instead, so it comes out exactly the same.
   profile = shared ? shared.p : tidyProfile(readProfile());
-  resultSeed = shared ? shared.seed : (Math.random() * 2147483647) >>> 0;
+  // the seed is also the result's number (#4820117): the same every time its link is opened. Up to seven digits
+  // for new results; links made before numbers existed keep their longer seeds, and so their longer numbers.
+  resultSeed = shared ? shared.seed : 1 + Math.floor(Math.random() * 9999999);
   resultV = shared ? shared.ver : LINK_V;
   art.setTempo(0.7 + 0.7 * profile.Qk);   // eyes quick to land make a quick creature
-  withSeed(resultSeed, () => art.hatch(designFor(profile, resultV)));
+  // no name for the piece or its sound, only its number, in the corner like a catalogue number
+  withSeed(resultSeed, () => { const D = designFor(profile, resultV); D.title = resultNumber(); art.hatch(D); });
+  document.title = 'Drawn ' + resultNumber();
   if (!shared) try { history.replaceState(null, '', resultLink()); } catch (err) {}   // the address is now this result's link
   setPhase('reveal');
   el('reveal').classList.add('on');
@@ -453,6 +458,7 @@ function again() {
   // a result opened from someone's link: the eyes have not been learned here, so start from the beginning
   if (mode === 'intro') { location.href = location.pathname; return; }
   try { history.replaceState(null, '', location.pathname); } catch (err) {}
+  document.title = 'Drawn';
   if (mode === 'gaze') try { window.webgazer.resume(); } catch (err) {}
   round = 0; glimpses = []; profile = null; art = newArt(); makePlan();
   el('reveal').classList.remove('on', 'show');
@@ -496,10 +502,10 @@ let hintTimer = 0;
 function playHint(flash) {
   const h = el('playhint'); if (!h || !patch) return;
   h.replaceChildren();
-  const b = document.createElement('b'); b.textContent = patch.name;
+  // (the sound has no name of its own: the result's number in the corner is its name)
   const k = document.createElement('span'); k.className = 'kbd';
-  k.textContent = flash || ' · play it on the keys A S D F G H J K L (W E T Y U for sharps) · Z X octave';
-  h.append(b, k);
+  k.textContent = flash ? flash.replace(/^ · /, '') : 'play it on the keys A S D F G H J K L (W E T Y U for sharps) · Z X octave';
+  h.append(k);
   h.classList.add('on');
   clearTimeout(hintTimer);
   if (flash) hintTimer = setTimeout(() => playHint(), 1400);
@@ -588,9 +594,9 @@ function showCredits(on) {
   box.classList.toggle('on', on);
   btn.setAttribute('aria-expanded', String(on));
 }
-const NAME = 'drawn-creature.png';
+const NAME = () => 'drawn-' + resultSeed + '.png';
 const shot = () => new Promise((ok, fail) => { try { cv.toBlob(b => b ? ok(b) : fail(new Error('empty')), 'image/png'); } catch (err) { fail(err); } });
-function download(b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = NAME; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+function download(b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = NAME(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 // sharing is a link to this exact result (see "a result as a link"), not a picture of it: the share sheet where the
 // device has one, otherwise the link is copied
 el('share').hidden = false;
