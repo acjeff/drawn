@@ -73,7 +73,7 @@ const DOTRGB = (h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',
 // what the eyes make: a creature (creature-art.js) or, with <html data-art="aura">, a field of light (aura-art.js)
 const ENGINE = document.documentElement.dataset.art === 'aura' ? window.AuraArt : window.CreatureArt;
 // ver: the link version the result belongs to (see "a result as a link"); older links keep the older way of designing
-const LINK_V = 2;
+const LINK_V = 3;
 const designFor = (p, ver = LINK_V) => ENGINE.design ? ENGINE.design(p, Math.random, ver) : ENGINE.fromProfile(p);
 const newArt = () => { const a = ENGINE.create({sound: sfx, style: STYLE}); if (a.setPage) a.setPage(BGRGB.split(',').map(v => v / 255)); return a; };
 let plan = [], round = 0, glimpses = [], profile = null, art = newArt(), show = null, calib = null, cameraOn = false;
@@ -113,11 +113,33 @@ function ensureGlimpse(r, waited) {
 function roundReady(r) { return !!plan[r] && plan[r].opts.every(p => p.abstract || ready.has(p.src)); }
 
 // How one glimpse shared out the eyes' attention: by time spent, with a bonus for the quarter looked at first
-// (the glance before thinking). Later glimpses count for more, since by then they are refining one feeling.
+// (the glance before thinking) and for each time the eyes came back to a picture after leaving it (being drawn back
+// says more than a long stare). Later glimpses count for more, since by then they are refining one feeling.
 function shares(g) {
-  const tot = g.dwell.reduce((a, b) => a + b, 0) || 1, raw = g.dwell.map((d, q) => d / tot + (q === g.firstQ ? 0.35 : 0)), sum = raw.reduce((a, b) => a + b, 0);
+  const tot = g.dwell.reduce((a, b) => a + b, 0) || 1;
+  const raw = g.dwell.map((d, q) => d / tot + (q === g.firstQ ? 0.35 : 0) + 0.1 * Math.min(2, Math.max(0, ((g.visits && g.visits[q]) || 0) - 1)));
+  const sum = raw.reduce((a, b) => a + b, 0);
   return raw.map(x => x / sum);
 }
+// How the eyes spread themselves over one glimpse: 1 when they stayed on one picture, 0 when they shared their time
+// evenly over all four (from the entropy of where the time went)
+function fixation(g) {
+  const tot = g.dwell.reduce((a, b) => a + b, 0); if (tot <= 0) return 0.5;
+  let H = 0; for (const d of g.dwell) { const s = d / tot; if (s > 0) H -= s * Math.log(s); }
+  return 1 - H / Math.log(4);
+}
+// ...and how much they came back: returns to the favourite count most, returns to the others a little
+function returning(g) {
+  if (!g.visits) return 0;
+  const fav = g.dwell.indexOf(Math.max(...g.dwell)), back = g.visits.map(v => Math.max(0, v - 1));
+  return Math.min(1, 0.4 * Math.min(back[fav], 2) + 0.15 * (back.reduce((a, b) => a + b, 0) - back[fav]));
+}
+// the habit so far, over the glimpses seen (0.5 before there is anything to go on)
+function habitSoFar(f) {
+  const used = glimpses.filter(g => g.seen > 0.3); if (!used.length) return 0.5;
+  return used.reduce((s, g) => s + f(g) * g.seen, 0) / used.reduce((s, g) => s + g.seen, 0);
+}
+const FIX_K = x => clamp((x - 0.12) / 0.55, 0, 1);   // fixation as read (rarely above ~0.7) onto 0..1
 const roundWeight = i => 0.6 + 0.8 * i / (GLIMPSES - 1);
 function attended() {
   const out = [];
@@ -126,9 +148,15 @@ function attended() {
 }
 // Where the eyes are heading: what they favoured, pushed on past it in the direction they chose away from what
 // they were offered. The next pictures are looked for there.
+// second: only the runner-up of each glimpse, for eyes that roam between two kinds of thing (see pickGlimpse)
 const PUSH = 0.8;
-function heading() {
-  const A = attended(); if (!A.length) return null;
+function second() {
+  const out = [];
+  glimpses.forEach((g, i) => { if (g.seen <= 0.3) return; const a = shares(g), q = a.map((x, k) => [x, k]).sort((x, y) => y[0] - x[0])[1][1]; out.push({it: g.items[q], a: a[q], w: roundWeight(i)}); });
+  return out;
+}
+function heading(runnerUp) {
+  const A = runnerUp ? second() : attended(); if (!A.length) return null;
   const n = VW.length, att = new Array(n).fill(0), off = new Array(n).fill(0);
   let aw = 0, ow = 0;
   for (const {it, a, w} of A) { const v = vibe(it); for (let i = 0; i < n; i++) { att[i] += v[i] * a * w; off[i] += v[i] * 0.25 * w; } aw += a * w; ow += 0.25 * w; }
@@ -149,21 +177,27 @@ function closeUps() {
     return !base || n >= 2 || !ready.has(src) ? [] : [Object.assign({}, base, {id: src + '#' + (n + 1), crop: {z: 1.8 + Math.random() * 0.5, fx: 0.15 + Math.random() * 0.7, fy: 0.15 + Math.random() * 0.7}})];
   });
 }
+// How the eyes have been looking steers it too. Eyes that settle on one picture get closer matches sooner (they know
+// what they want; go further in). Eyes that roam over all four keep getting a wider spread, and when they keep a
+// clear second favourite, one of the close matches is looked for near that instead, so a run can follow two
+// threads at once rather than being narrowed to one.
 function pickGlimpse(r) {
   const left = ALL.filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || ready.has(p.src));
   const cands = (have.filter(p => !p.abstract).length >= 6 ? have : left).concat(r >= 4 ? closeUps() : []);
-  const T = r > 0 ? heading() : null, focus = r / (GLIMPSES - 1);
-  const nNear = !T ? 0 : r < 3 ? 2 : r < 6 ? 3 : 4, maxPlain = r >= 6 ? 1 : 2;
+  const T = r > 0 ? heading() : null, fx = FIX_K(habitSoFar(fixation)), focus = clamp(r / (GLIMPSES - 1) * (0.7 + 0.6 * fx), 0, 1);
+  const T2 = T && r >= 2 && fx < 0.45 ? heading(true) : null;
+  const nNear = !T ? 0 : Math.min(4, (r < 3 ? 2 : r < 6 ? 3 : 4) + (fx > 0.65 && r < 3 ? 1 : 0)), maxPlain = r >= 6 ? 1 : 2;
+  const spreadK = 0.45 * (1.4 - 0.8 * fx);
   const picked = [], pv = [];
   for (let i = 0; i < 4; i++) {
-    const near = i < nNear;
+    const near = i < nNear, aim = T2 && i === nNear - 1 ? T2 : T;
     let best = null, bs = -1e9;
     for (const p of cands) {
       if (picked.includes(p) || (p.abstract && picked.filter(o => o.abstract).length >= maxPlain)) continue;
       if (p.crop && (!near || picked.some(o => o.src === p.src) || picked.filter(o => o.crop).length >= 2)) continue;
-      const v = vibe(p), d = T ? vdist(v, T) : 0, spread = pv.length ? Math.min(...pv.map(o => vdist(o, v))) : 1;
-      const s = near ? -d * (1 + 2 * focus) + 0.45 * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + Math.random() * 0.15
-        : (T ? 0.6 * d : 0) + spread + Math.random() * 0.3;
+      const v = vibe(p), d = aim ? vdist(v, aim) : 0, spread = pv.length ? Math.min(...pv.map(o => vdist(o, v))) : 1;
+      const s = near ? -d * (1 + 2 * focus) + spreadK * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + Math.random() * 0.15
+        : (T ? 0.6 * vdist(v, T) : 0) + spread + Math.random() * 0.3;
       if (s > bs) { bs = s; best = p; }
     }
     if (!best) break;
@@ -366,6 +400,9 @@ function readProfile() {
   p.Ed = secs ? clamp((edge / secs - 0.3) / 0.4, 0, 1) : 0.5;
   p.Qk = firstN ? clamp(1 - (firstT / firstN - 250) / 1000, 0, 1) : 0.5;
   p.Ag = firstN ? clamp((agree / firstN - 0.3) / 0.6, 0, 1) : 0.5;
+  // (links v=3) lingering on one picture of the four or sharing the time over all of them, and coming back to them
+  p.Fx = used.length ? FIX_K(habitSoFar(fixation)) : 0.5;
+  p.Rt = used.length ? clamp(habitSoFar(returning) / 0.6, 0, 1) : 0.5;
   return p;
 }
 
@@ -376,7 +413,9 @@ function readProfile() {
 //   #v=2&seed=…&p=L40.Sa34.…&c=hue.sat.light.weight~…&ph=photo numbers in base 36
 // v=1 links (before the facets, streaks and haze, and the wider colours) still open, designed the v=1 way. New photos
 // only ever go on the end of ALL, so the photo numbers in old links still point at the same photos.
-const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag'];
+// v=3 links add Fx (lingering) and Rt (returning), and a wider range of sounds; older links read them as 0.5 and
+// keep their older sound and light.
+const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag', 'Fx', 'Rt'];
 let resultSeed = 0, resultV = LINK_V, sharedPhotos = null;
 const resultNumber = () => '#' + resultSeed;
 const pct = x => Math.round(clamp(+x || 0, 0, 1) * 100) / 100;
@@ -451,7 +490,8 @@ function startReveal(shared) {
   setTimeout(() => el('reveal').classList.add('show'), 6200);
   if (mode === 'gaze') { setCamera(false); try { window.webgazer.pause(); } catch (err) {} }
   // and a sound from the same reading, to play on the keyboard
-  if (window.VibeSynth) { patch = VibeSynth.design(profile); playHint(); }
+  // (its own dice, from the same seed, so a link brings back the same sound; older links keep the older sounds)
+  if (window.VibeSynth) { patch = withSeed(resultSeed ^ 0x5bd1e995, () => VibeSynth.design(profile, resultV)); playHint(); }
 }
 // start over with a new creature, straight from the centre dot (the eyes are already learned)
 function again() {
@@ -557,13 +597,14 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { dow
 // (five notes to the octave, so nothing sounds wrong; major for warm results, minor for cool ones), low on the left
 // and high on the right; higher up the screen plays louder; two thumbs play two notes. A soft light follows each
 // thumb and stays a moment after it lifts.
-const TOUCH_ZONES = 11;   // a little over two octaves across the width
 const touches = new Map();   // pointer id -> {m, x, y, at}
 const touchGlows = [];        // where thumbs were and when they let go, to fade out
-function touchScale() { return profile && profile.Wm < 0.45 ? [0, 3, 5, 7, 10] : [0, 2, 4, 7, 9]; }
+// (results from v=3 links bring their own scale with their sound: see synth.js)
+function touchScale() { return patch && patch.scale ? patch.scale : profile && profile.Wm < 0.45 ? [0, 3, 5, 7, 10] : [0, 2, 4, 7, 9]; }
 function touchNote(x) {
-  const i = clamp(Math.floor(x / W * TOUCH_ZONES), 0, TOUCH_ZONES - 1), sc = touchScale();
-  return clamp(60 + octave * 12 + 12 * Math.floor(i / 5) + sc[i % 5], 0, 127);
+  const sc = touchScale(), n = sc.length, zones = 2 * n + 1;   // a little over two octaves across the width
+  const i = clamp(Math.floor(x / W * zones), 0, zones - 1);
+  return clamp(60 + octave * 12 + 12 * Math.floor(i / n) + sc[i % n], 0, 127);
 }
 const touchVel = y => clamp(Math.round(127 - (y / H) * 90), 30, 127);
 const heldByOther = (m, id) => { for (const [k, t] of touches) if (k !== id && t.m === m) return true; return false; };
@@ -1061,7 +1102,7 @@ setInterval(() => {
 window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats});
 // testing only: a pretend viewer. appeal(item, {tags, f}) says how much a picture draws them; their eyes share each
 // glimpse out by that (sharper with focus), and the run is picked and read exactly as a real one would be.
-window.drawnSim = async (appeal, focus = 4) => {
+window.drawnSim = async (appeal, focus = 4, back = 0) => {   // back: how often the pretend eyes come back to a picture
   const t0 = performance.now();
   while (ready.size < PHOTO_N && performance.now() - t0 < 30000) await new Promise(ok => setTimeout(ok, 200));
   const keepPlan = plan, keepG = glimpses, keepShown = new Set(shown), keepCrops = new Map(cropsMade);
@@ -1071,7 +1112,8 @@ window.drawnSim = async (appeal, focus = 4) => {
     const items = plan[r].opts, ap = items.map(it => appeal(it, {tags: Object.fromEntries(MOODS.map((m, i) => [m, tagsOf(it)[i]])), f: feats.get(it.src) || {}}));
     const ex = ap.map(a => Math.exp(a * focus + Math.random() * 0.4)), s = ex.reduce((x, y) => x + y, 0), dwell = ex.map(e => e / s * 3.3);
     const firstQ = dwell.indexOf(Math.max(...dwell));
-    glimpses.push({items, dwell, visits: dwell.map(d => d > 0.2 ? 1 : 0), firstQ, firstAt: 420, switches: 3, edge: 0.4, seen: 3.3});
+    const visits = dwell.map(d => d > 0.2 ? 1 + (Math.random() < back * Math.min(1, d) ? 1 + (Math.random() < back * 0.5 ? 1 : 0) : 0) : 0);
+    glimpses.push({items, dwell, visits, firstQ, firstAt: 420, switches: 3, edge: 0.4, seen: 3.3});
   }
   const p = readProfile(), out = {rounds: plan.map(r => r.opts.map(o => o.name + (o.crop ? '*' : ''))), p, design: designFor(p), plan, glimpses};
   plan = keepPlan; glimpses = keepG; shown.clear(); keepShown.forEach(s => shown.add(s));
@@ -1080,8 +1122,8 @@ window.drawnSim = async (appeal, focus = 4) => {
 };
 window.drawnRead = gs => { const keep = glimpses; glimpses = gs; const p = readProfile(); glimpses = keep; return {p, parts: designFor(p)}; };
 // testing only: a pretend run (as drawnSim) that goes on to the last screen, as if the eyes had done it
-window.drawnSimReveal = async (appeal, focus = 4) => {
-  const r = await window.drawnSim(appeal, focus);
+window.drawnSimReveal = async (appeal, focus = 4, back = 0) => {
+  const r = await window.drawnSim(appeal, focus, back);
   mode = 'mouse'; el('intro').style.display = 'none';
   plan = r.plan; glimpses = r.glimpses; round = GLIMPSES;
   startReveal();

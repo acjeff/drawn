@@ -57,7 +57,8 @@ const lean = (h, w) => { const tgt = w > 0 ? 30 : 215, d = ((tgt - h + 540) % 36
 // The pictures decide what it is; the eye habits only nudge how it moves (a little faster, wider, crisper).
 // ver: the link version it is made for. Version 1 links keep the first six motions and the narrower colours, so
 // a link made before the change still opens as the same piece.
-function design(p, rand = Math.random, ver = 2) {
+// Version 3 links also read Fx (lingering on one picture rather than roaming) and Rt (coming back to pictures).
+function design(p, rand = Math.random, ver = 3) {
   const v = k => p[k] === undefined ? 0.5 : p[k], c = k => v(k) - 0.5, c01 = x => clamp(x, 0, 1);
   // which motions
   const score = (ver >= 2 ? FORM_KEYS : V1_KEYS).map(f => [f, Object.entries(FORM_MOODS[f]).reduce((s, [k, wt]) => s + wt * c(k), 0) + rand() * 0.03]).sort((a, b) => b[1] - a[1]);
@@ -65,6 +66,15 @@ function design(p, rand = Math.random, ver = 2) {
   w[score[0][0]] = 1;
   w[score[1][0]] = clamp(0.75 - (score[0][1] - score[1][1]) * 4, 0.1, 0.7);
   w[score[2][0]] = clamp(0.4 - (score[0][1] - score[2][1]) * 4, 0, 0.3);
+  if (ver >= 3) {
+    // eyes that stayed on one picture of the four make one clear motion; eyes that roamed over all four blend in more
+    // of the others (a fourth as well); eyes that kept coming back add a ripple of light that comes back too
+    const roam = 1 - v('Fx');
+    w[score[1][0]] = clamp(w[score[1][0]] * (0.35 + 1.1 * roam) + 0.15 * roam, 0.05, 0.85);
+    w[score[2][0]] = clamp(w[score[2][0]] * (0.3 + 1.2 * roam) + 0.25 * Math.max(0, roam - 0.5), 0, 0.6);
+    w[score[3][0]] = clamp((roam - 0.6) * 0.8, 0, 0.3);
+    if (score[0][0] !== 'echo') w.echo = Math.max(w.echo, clamp((v('Rt') - 0.55) * 1.2, 0, 0.45));
+  }
   // colour: the pictures' own colours, shared out over four slots by how much they were looked at; a lone colour
   // gets lighter and darker shades of itself rather than an invented partner
   const pal = (p.palette || []).filter(q => q && isFinite(q.h)).slice(0, 4), satK = lerp(0.8, 1.08, v('Sa'));
@@ -102,7 +112,7 @@ function design(p, rand = Math.random, ver = 2) {
     count: Math.round(lerp(2, 7, c01(0.5 + c('Cl') * 1.2 + c('Bu') * 0.5 + c('Rs') * 0.2))),
     angle: v('Ve') * Math.PI / 2 + (rand() - 0.5) * 0.5,
     scale: lerp(0.72, 1.28, c01(0.5 + c('Ed') * 0.5 + c('Cm') * 0.5 - c('Cl') * 0.2)),
-    sharp: lerp(0.12, 1, c01(0.5 + c('Ch') * 0.6 + c('Ge') * 0.7 - c('Fl') * 0.4 - c('Cm') * 0.3 + c('Ag') * 0.3)),
+    sharp: lerp(0.12, 1, c01(0.5 + c('Ch') * 0.6 + c('Ge') * 0.7 - c('Fl') * 0.4 - c('Cm') * 0.3 + c('Ag') * 0.3 + (ver >= 3 ? c('Fx') * 0.5 : 0))),
     seed: rand() * 100
   };
   const pace = P.speed < 0.55 ? 'a slow' : P.speed > 1 ? (P.turb > 0.6 ? 'a restless' : 'a quick') : P.turb > 0.65 ? 'a wild' : 'a quiet';

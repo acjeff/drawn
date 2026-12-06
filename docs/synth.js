@@ -12,7 +12,12 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
 const MOOD_WORD = {Cm: 'hushed', Ch: 'jagged', Gl: 'glass', Fl: 'drifting', Cl: 'scattered', Ge: 'crystal'};
 
-function design(p) {
+// ver: the result link's version. Links before v=3 keep exactly the sound they always had (design2); v=3 results get
+// design3, which reaches much further. rand: the result's own dice (seeded by the page), for the few choices the
+// reading leaves open.
+function design(p, ver = 3, rand = Math.random) { return ver >= 3 ? design3(p, rand) : design2(p); }
+
+function design2(p) {
   // each leaning, softened, so a strong one shapes the sound without pinning every setting to its limit
   const v = k => p && p[k] !== undefined ? p[k] : 0.5, c = k => (v(k) - 0.5) * 0.7, c01 = x => clamp(x, 0, 1), pos = k => Math.max(0, c(k));
   // the tone: a blend of two waves, chosen by the moods
@@ -60,6 +65,113 @@ function design(p) {
   return P;
 }
 
+// ---------- v=3: a much wider range ----------
+// The leanings are no longer softened, so they reach the ends of every setting, and they now choose between three
+// ways of making a tone as well as shaping it:
+//   analog   two classic waves blended and filtered (charged and flowing leanings)
+//   fm       one sine bending another: bells, glassy keys, metal, electric piano (glowing, geometric, clustered)
+//   harmonic a tone built from its overtones: hollow reeds, organ drawbars, airy vowel-like choirs (calm, made things)
+// and they add: breath (filtered noise under the note: flowing, calm, edges), glide (eyes that lingered on one
+// picture: each note slides in from the last), chords (eyes that roamed over all four: each key plays a small stack),
+// a pulse (eyes that kept coming back: the sound comes back too, chopped in time), a slow filter sweep, a register
+// shift up or down, and a scale of its own for playing by touch.
+const SCALES = {
+  Cm: [[0, 2, 4, 7, 9], [0, 2, 3, 7, 9]],          // major pentatonic / kumoi
+  Ch: [[0, 3, 5, 6, 7, 10], [0, 1, 5, 7, 10]],     // blues / in
+  Gl: [[0, 2, 4, 7, 11], [0, 2, 4, 6, 7, 11]],     // major seventh pentatonic / lydian six
+  Fl: [[0, 2, 4, 6, 8, 10], [0, 2, 3, 5, 7, 10]],  // whole tone / dorian six
+  Cl: [[0, 2, 4, 7, 9], [0, 3, 5, 7, 10]],         // major / minor pentatonic
+  Ge: [[0, 2, 5, 7, 9], [0, 2, 3, 7, 8]]           // yo / hirajoshi
+};
+const STACKS = {Cm: [7], Ch: [7], Gl: [12, 19], Fl: [5, 10], Cl: [12], Ge: [7, 12]};
+function design3(p, rand) {
+  const v = k => p && p[k] !== undefined ? p[k] : 0.5, c = k => v(k) - 0.5, c01 = x => clamp(x, 0, 1), pos = k => Math.max(0, c(k));
+  const r = () => rand() - 0.5;
+  // the moods ranked (a pinch of dice breaks near-ties); the leading one sets the scale, the stack and the name
+  const moods = Object.keys(MOOD_WORD).map(k => [k, c(k) + r() * 0.06]).sort((a, b) => b[1] - a[1]);
+  const lead = moods[0][0], warm = v('Wm') >= 0.48;
+  // how the tone is made
+  const eng = [
+    ['analog', c('Ch') * 1.0 + c('Fl') * 0.6 + c('Bu') * 0.3 + r() * 0.12],
+    ['fm', c('Gl') * 0.9 + c('Ge') * 0.6 + c('Cl') * 0.5 + c('L') * 0.3 + r() * 0.12],
+    ['harmonic', c('Cm') * 0.8 + c('Ge') * 0.4 + c('Wm') * 0.4 + c('Mk') * 0.3 - c('Ch') * 0.3 + r() * 0.12]
+  ].sort((a, b) => b[1] - a[1])[0][0];
+  const waves = [
+    ['sine', 0.35 + pos('Gl') * 2.2 + pos('Cm') * 0.8],
+    ['triangle', 0.3 + pos('Cm') * 1.4 + pos('Fl') * 0.8],
+    ['sawtooth', 0.2 + pos('Ch') * 2.4 + pos('Fl') * 1.2 + pos('Bu') * 0.6],
+    ['square', 0.12 + pos('Ge') * 2.4 + pos('Cl') * 0.5]
+  ].map(w => [w[0], w[1] + rand() * 0.25]).sort((a, b) => b[1] - a[1]);
+  const fx = v('Fx'), roam = 1 - fx;
+  const P = {
+    ver: 3, engine: eng,
+    waveA: waves[0][0], waveB: waves[1][0], mixB: clamp(waves[1][1] / (waves[0][1] + waves[1][1]), 0, 0.5),
+    unison: eng === 'analog' ? 1 + Math.round(c01(0.3 + c('Fl') * 1.6 + c('Ch') * 0.9 + r() * 0.3)) * 2 : 1,
+    spread: lerp(3, 28, c01(0.3 + c('Fl') * 1.2 + c('Ch') * 0.9)),
+    shimmer: c01(0.05 + c('Gl') * 1.4) * 0.35,
+    sub: c01(c('Wm') * 1.1 + c('Cm') * 0.5 + c('Bu') * 0.3 + r() * 0.2) * 0.45,
+    fifth: c01(c('Ge') * 1.6) * 0.22,
+    sparkle: c01(c('Cl') * 2) * 18,
+    attack: 0.002 + Math.pow(c01(0.25 + c('Cm') * 1.3 + c('Fl') * 1.3 - c('Ch') * 1.1 - c('Cl') * 1.2 - c('Qk') * 0.3 + r() * 0.15), 2) * 1.8,
+    decay: lerp(0.08, 2.2, c01(0.4 + c('Cm') * 0.9 + c('Gl') * 0.6 - c('Ch') * 0.4 + r() * 0.2)),
+    sustain: c01(0.65 - c('Cl') * 1.8 - c('Ge') * 0.4 + c('Fl') * 0.6 + c('Cm') * 0.3 + r() * 0.2),
+    release: lerp(0.06, 4.5, c01(0.35 + c('Cm') * 1.2 + c('Gl') * 0.8 + c('Fl') * 0.6 - c('Ch') * 0.7 - c('Ge') * 0.3)),
+    cutoff: lerp(320, 9000, Math.pow(c01(0.45 + c('L') * 0.9 + c('Sa') * 0.5 - c('Wm') * 0.5 + c('Ch') * 0.6 + c('Ge') * 0.3 - c('Cm') * 0.6), 1.5)),
+    reso: lerp(0.5, 13, c01(0.1 + c('Ch') * 1.0 + c('Ge') * 1.0 + c('Ed') * 0.3 + r() * 0.2)),
+    envOct: lerp(0, 5, c01(0.3 + c('Ch') * 1.4 + c('Cl') * 1.1 + c('Qk') * 0.4 - c('Cm') * 0.8)),
+    drive: c01(c('Ch') * 2.2 + c('Bu') * 0.5 - 0.05),
+    lfoRate: lerp(0.12, 7, c01(0.35 + c('Ch') * 1.4 - c('Cm') * 0.8 + c('Rs') * 0.4)),
+    vibrato: lerp(0, 18, c01(c('Fl') * 1.6 + c('Gl') * 0.5 + r() * 0.1)),
+    tremolo: c01(c('Ch') * 1.1 + c('Cl') * 0.4) * 0.4,
+    room: c01(0.3 + c('Cm') * 1.3 + c('Gl') * 1.0 + c('Fl') * 0.7 - c('Ch') * 0.6 - c('Ge') * 0.3) * 0.6,
+    roomSize: lerp(0.7, 6.5, c01(0.35 + c('Cm') * 1.1 + c('Fl') * 0.8 + c('Ed') * 0.5)),
+    roomDark: c01(0.4 + c('Wm') * 1.1 - c('L') * 0.6),
+    echo: c01(c('Cl') * 1.5 + c('Ge') * 1.1 + c('Fl') * 0.3 + (v('Rt') - 0.5) * 0.6) * 0.5,
+    echoTime: lerp(0.12, 0.52, c01(0.5 - c('Ch') * 1.1 + c('Cm') * 0.8 + r() * 0.2)),
+    echoFeed: lerp(0.2, 0.62, c01(0.3 + c('Cl') * 1.1 + c('Fl') * 0.7 + (v('Rt') - 0.5) * 0.6)),
+    pingpong: c('Ge') > 0.07 || c('Cl') > 0.2,
+    // new in v=3
+    breath: c01(c('Fl') * 1.0 + c('Cm') * 0.7 + c('Ed') * 0.5 - c('Ch') * 0.4 + r() * 0.2 - 0.05) * 0.6,
+    breathQ: lerp(4, 22, c01(0.5 + c('Gl') + c('Ge') * 0.5 - c('Fl') * 0.5)),
+    glide: fx > 0.6 ? lerp(0.025, 0.22, c01((fx - 0.6) / 0.4 + c('Fl') * 0.6)) : 0,
+    stack: roam > 0.62 ? STACKS[lead] : [],
+    gate: v('Rt') > 0.6 ? c01((v('Rt') - 0.6) * 2.5) * 0.85 : 0,
+    gateRate: lerp(1.5, 8, c01(0.45 + c('Qk') * 0.9 + c('Ch') * 0.7 + c('Rs') * 0.4)),
+    sweep: c01(c('Fl') * 1.0 + c('Rs') * 0.8 + c('Ch') * 0.3 + r() * 0.2 - 0.1) * 2400,
+    sweepRate: lerp(0.05, 0.7, c01(0.4 + c('Ch') * 1.0 + c('Rs') * 0.6 - c('Cm') * 0.8)),
+    reg: c('L') > 0.18 && (c('Gl') > 0.05 || c('Cl') > 0.1) ? 12 : c('L') < -0.15 && (c('Wm') > 0.05 || c('Bu') > 0.12 || c('Cm') > 0.15) ? -12 : 0,
+    scale: SCALES[lead][warm ? 0 : 1]
+  };
+  if (eng === 'fm') {
+    // whole-number ratios sound like keys and organs; the others like bells and struck metal
+    const harmonicFm = c('Ge') + c('Cm') * 0.5 > c('Gl') + r() * 0.1;
+    P.fmRatio = harmonicFm ? [1, 2, 3, 4][Math.floor(rand() * 4)] : [1.41, 2.76, 3.5, 4.2, 5.4][Math.floor(rand() * 5)];
+    P.fmIndex = lerp(0.4, 7, c01(0.35 + c('Ch') * 1.0 + c('L') * 0.5 + c('Cl') * 0.6 + r() * 0.2));
+    P.fmDecay = lerp(0.06, 1.8, c01(0.4 + c('Cm') * 1.2 + c('Gl') * 0.6 - c('Cl') * 1.2));
+    P.fmHold = c01(0.25 + c('Fl') * 1.0 + c('Ch') * 0.6 - c('Cl') * 0.6);   // how much of the bend stays while held
+    P.drive *= 0.5; P.unison = 1;
+    P.cutoff = Math.max(P.cutoff, 1800); P.sustain = Math.max(P.sustain, 0.12);   // (its brightness comes from the bend, not the filter)
+  } else if (eng === 'harmonic') {
+    // sixteen overtones: their slope (dark or bright), how much of the even ones (none: hollow, like a clarinet), a
+    // vowel-like hump somewhere among them, and for made, geometric leanings the organ's drawbars
+    const tilt = lerp(0.6, 2.3, c01(0.5 - c('L') * 1.1 + c('Cm') * 1.0 + c('Wm') * 0.5)), even = c01(0.55 - c('Cm') * 1.6 + c('Ge') * 0.6 - c('Wm') * 0.3 + r() * 0.3);
+    const fN = lerp(2, 10, c01(0.5 + c('L') * 1.1 - c('Wm') * 0.8 + c('Sa') * 0.4 + r() * 0.3)), fG = c01(c('Fl') * 1.5 + c('Gl') * 0.8 + r() * 0.3) * 3;
+    const organ = c01(c('Ge') * 1.5 + c('Mk') * 1.2 + r() * 0.2 - 0.1);
+    P.harm = Array.from({length: 16}, (_, i) => {
+      const n = i + 1, a = Math.pow(n, -tilt) * (n % 2 ? 1 : even) * (1 + fG * Math.exp(-((n - fN) ** 2) / 3)) * (1 + organ * ([1, 2, 3, 4, 6, 8].includes(n) ? 1.5 : 0));
+      return Math.round(a * 1000) / 1000;
+    });
+    P.unison = c('Fl') > 0.15 ? 3 : 1; P.spread = Math.min(P.spread, 12);
+  }
+  // short, single, unsaturated sounds carry less energy than held, driven, doubled ones: even them out
+  P.level = clamp(1.6 - 0.7 * P.sustain - 0.5 * P.drive + (P.unison === 1 ? 0.3 : 0) + 0.6 * Math.min(P.attack, 1) + (P.cutoff < 1200 ? 0.3 : 0)
+    - (P.stack.length ? 0.25 * P.stack.length : 0) + (eng === 'fm' ? 0.35 : 0), 0.7, 2.6);
+  const kind = eng === 'fm' ? (P.fmRatio % 1 ? 'bells' : 'keys') : eng === 'harmonic' ? (P.harm[1] < 0.05 ? 'reed' : 'organ')
+    : P.sustain < 0.3 ? 'pluck' : P.attack > 0.35 ? 'pad' : P.drive > 0.4 ? 'lead' : 'strings';
+  P.name = MOOD_WORD[lead] + ' ' + kind;
+  return P;
+}
+
 function create(ac, P, dest) {
   dest = dest || ac.destination;
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
@@ -72,10 +184,34 @@ function create(ac, P, dest) {
   const wave = new Float32Array(ear.fftSize), spec = new Float32Array(ear.frequencyBinCount);
   const bus = ac.createGain(); bus.gain.value = 1;
   let pre = bus;
+  const stoppers = [];   // shared sources to stop on close
+  // (v=3) the pulse: the whole sound chopped in time, softly (a square wave smoothed into a gentle on-off), before
+  // the room and the echo so those carry on smoothly through the gaps
+  if (P.gate > 0.02) {
+    const gateG = ac.createGain(); gateG.gain.value = 1 - P.gate / 2;
+    const sq = ac.createOscillator(); sq.type = 'square'; sq.frequency.value = P.gateRate;
+    const soft = ac.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = Math.max(12, P.gateRate * 4);
+    const depth = ac.createGain(); depth.gain.value = P.gate / 2;
+    sq.connect(soft).connect(depth).connect(gateG.gain); sq.start(); stoppers.push(sq);
+    bus.connect(gateG); pre = gateG;
+  }
   if (P.drive > 0.05) {
     const sh = ac.createWaveShaper(), n = 1024, k = 1 + P.drive * 5, curve = new Float32Array(n);
     for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; curve[i] = Math.tanh(k * x) / Math.tanh(k); }
-    sh.curve = curve; sh.oversample = '2x'; bus.connect(sh); pre = sh;
+    sh.curve = curve; sh.oversample = '2x'; pre.connect(sh); pre = sh;
+  }
+  // (v=3) a tone built from its overtones, and noise for the breath
+  const harmWave = P.harm ? ac.createPeriodicWave(new Float32Array(P.harm.length + 1), Float32Array.from([0, ...P.harm])) : null;
+  let noise = null;
+  if (P.breath > 0.02) {
+    noise = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate);
+    const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  // (v=3) the slow filter sweep, shared by every note
+  let sweepG = null;
+  if (P.sweep > 50) {
+    const so = ac.createOscillator(); so.frequency.value = P.sweepRate; so.start(); stoppers.push(so);
+    sweepG = ac.createGain(); sweepG.gain.value = P.sweep; so.connect(sweepG);
   }
   const dry = ac.createGain(); dry.gain.value = 1 - P.room * 0.4; pre.connect(dry).connect(out);
   // the room: a made-up impulse, noise fading away, darker for warm leanings
@@ -106,24 +242,45 @@ function create(ac, P, dest) {
 
   const voices = new Map();   // midi -> voice
   let order = [];
-  function voiceOn(m, vel) {
-    const t = ac.currentTime, f = mtof(m), vv = clamp(vel / 127, 0.05, 1);
+  function voiceOn(m, vel, from) {
+    const t = ac.currentTime, reg = P.reg || 0, f = mtof(m + reg), vv = clamp(vel / 127, 0.05, 1);
+    // (v=3, glide) the note slides in from the last one played
+    const f0 = P.glide && from !== undefined && from !== m ? mtof(from + reg) : 0;
     const amp = ac.createGain(); amp.gain.value = 0;
     const tremG = ac.createGain(); tremG.gain.value = 1 - P.tremolo * 0.5; trem.connect(tremG.gain);
     const filt = ac.createBiquadFilter(); filt.type = 'lowpass'; filt.Q.value = P.reso;
     filt.connect(amp).connect(tremG).connect(bus);
+    if (sweepG) sweepG.connect(filt.detune);
     const oscs = [], off = (Math.random() * 2 - 1) * P.sparkle;
+    const pitch = (prm, hz) => { if (f0) { prm.setValueAtTime(hz * f0 / f, t); prm.setTargetAtTime(hz, t, P.glide / 3); } else prm.value = hz; };
     const osc = (type, ratio, cents, gain) => {
       const o = ac.createOscillator(), g = ac.createGain();
-      o.type = type; o.frequency.value = f * ratio; o.detune.value = cents + off;
+      if (type === 'harmonic' && harmWave) o.setPeriodicWave(harmWave); else o.type = type === 'harmonic' || type === 'fm' ? 'sine' : type;
+      pitch(o.frequency, f * ratio); o.detune.value = cents + off;
       bend.connect(o.detune); vib.connect(o.detune);
       g.gain.value = gain; o.connect(g).connect(filt); o.start(t); oscs.push(o);
+      if (type === 'fm') {
+        // a second sine bends this one's pitch: a lot at the strike, settling to some while held
+        const mo = ac.createOscillator(), mg = ac.createGain(), mf = f * ratio * P.fmRatio, top = P.fmIndex * mf * (0.4 + 0.6 * vv);
+        pitch(mo.frequency, mf); mo.detune.value = cents + off; bend.connect(mo.detune); vib.connect(mo.detune);
+        mg.gain.setValueAtTime(top, t); mg.gain.setTargetAtTime(top * P.fmHold, t + 0.005, P.fmDecay / 3);
+        mo.connect(mg).connect(o.frequency); mo.start(t); oscs.push(mo);
+      }
     };
-    const n = P.unison, each = 1 / Math.sqrt(n);
+    const n = P.unison, each = 1 / Math.sqrt(n), main = P.engine === 'fm' ? 'fm' : P.engine === 'harmonic' ? 'harmonic' : null;
     for (let i = 0; i < n; i++) {
       const d = n > 1 ? (i - (n - 1) / 2) / ((n - 1) / 2) * P.spread : 0;
+      if (main) { osc(main, 1, d, each * 0.5); continue; }
       osc(P.waveA, 1, d, each * (1 - P.mixB) * 0.5);
       if (P.mixB > 0.04) osc(P.waveB, 1, -d * 0.7, each * P.mixB * 0.5);
+    }
+    // (v=3, chords) each key plays a small stack above itself
+    for (const s of P.stack || []) osc(main || P.waveA, Math.pow(2, s / 12), 0, 0.5 * (s > 12 ? 0.3 : 0.45));
+    // (v=3, breath) noise tuned to the note, under it
+    if (noise) {
+      const src = ac.createBufferSource(), bp = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = noise; src.loop = true; bp.type = 'bandpass'; bp.Q.value = P.breathQ; pitch(bp.frequency, f * (P.engine === 'fm' ? 1 : 2));
+      g.gain.value = P.breath * Math.sqrt(P.breathQ) * 0.9; src.connect(bp).connect(g).connect(amp); src.start(t, Math.random() * 1.5); oscs.push(src);
     }
     if (P.shimmer > 0.02) osc('sine', 2, 3, P.shimmer * 0.5);
     if (P.sub > 0.02) osc('sine', 0.5, 0, P.sub * 0.6);
@@ -146,7 +303,7 @@ function create(ac, P, dest) {
     V.amp.gain.setTargetAtTime(0, t, Math.max(0.02, P.release / 4));
     const end = t + P.release * 1.6 + 0.1;
     V.oscs.forEach(o => { try { o.stop(end); } catch (e) {} });
-    setTimeout(() => { try { trem.disconnect(V.tremG.gain); } catch (e) {} V.tremG.disconnect(); }, (end - t) * 1000 + 200);
+    setTimeout(() => { try { trem.disconnect(V.tremG.gain); } catch (e) {} if (sweepG) try { sweepG.disconnect(V.filt.detune); } catch (e) {} V.tremG.disconnect(); }, (end - t) * 1000 + 200);
   }
   let sustainOn = false, bendNow = 0, lastOn = null;
   // What is sounding right now, measured from the audio itself: how loud (level), how much of it is low, middle and
@@ -176,7 +333,8 @@ function create(ac, P, dest) {
       if (ac.state === 'suspended' && !('length' in ac)) ac.resume();   // (not for an offline render)
       if (voices.has(m)) { voiceOff(voices.get(m)); voices.delete(m); order = order.filter(x => x !== m); }
       while (order.length >= 12) { const old = order.shift(); voiceOff(voices.get(old)); voices.delete(old); }
-      voices.set(m, voiceOn(m, vel)); order.push(m);
+      const from = lastOn && ac.currentTime - lastOn.at < 3 ? lastOn.m : undefined;   // (for the glide)
+      voices.set(m, voiceOn(m, vel, from)); order.push(m);
       lastOn = {m, vel, at: ac.currentTime, n: (lastOn ? lastOn.n : 0) + 1};
     },
     noteOff(m) {
@@ -195,7 +353,7 @@ function create(ac, P, dest) {
       trem.gain.setTargetAtTime(P.tremolo * 0.5 + mod * 0.18, ac.currentTime, 0.08);
     },
     allOff() { for (const V of voices.values()) voiceOff(V); voices.clear(); order = []; sustainOn = false; },
-    close() { api.allOff(); setTimeout(() => { try { out.disconnect(); bend.stop(); lfo.stop(); } catch (e) {} }, (P.release * 1.6 + P.roomSize + 0.5) * 1000); }
+    close() { api.allOff(); setTimeout(() => { try { out.disconnect(); bend.stop(); lfo.stop(); stoppers.forEach(s => s.stop()); } catch (e) {} }, (P.release * 1.6 + P.roomSize + 0.5) * 1000); }
   };
   return api;
 }

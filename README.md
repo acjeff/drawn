@@ -8,6 +8,16 @@ Between rounds the light takes in what you just looked at: the pictures break in
 more from the ones you stayed on, which spiral into it, and it settles a little more like what it will become.
 On the last screen, played on the keys, the light moves with the sound itself.
 
+It reads how you look as well as what at: lingering on one picture of the four or roaming over all of them, and
+coming back to ones you'd left. Lingering focuses the light into one motion and makes notes glide into each
+other; roaming blends motions and turns each note into a small chord; coming back adds a returning ripple and a
+pulse to the sound. The same habits steer which pictures come next: settled eyes are taken further into what they
+chose, roaming eyes keep a wider spread and can follow two threads at once.
+
+Each sound is made one of three ways (classic waves, FM bells and keys, or tones built from their overtones such as
+reeds, organs and choirs) and has its own scale for playing by touch. Links made before this (`v=1`, `v=2`) keep the
+sound and light they always had.
+
 No camera, or rather not? "Use the mouse instead" runs the same thing on the pointer: rest it on what you like.
 
 The camera is used only in your browser to follow your eyes (with [WebGazer](https://webgazer.cs.brown.edu/));
@@ -19,8 +29,8 @@ On the last screen, the keys follow Logic Pro's Musical Typing: `A W S E D F T G
 (A is C3), `Z` / `X` change octave, `C` / `V` velocity, `1` / `2` bend the pitch, `3`–`8` set modulation,
 and `Tab` holds sustain.
 
-On a phone or tablet, slide a thumb across the screen: left to right climbs a five-note scale over two octaves
-(major for warm results, minor for cool ones), higher up the screen is louder, and two thumbs play two notes.
+On a phone or tablet, slide a thumb across the screen: left to right climbs the result's own scale over two
+octaves, higher up the screen is louder, and two thumbs play two notes.
 
 ## Running it locally
 
