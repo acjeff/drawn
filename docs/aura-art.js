@@ -5,7 +5,8 @@
 // main colours become its palette. How the eyes moved only nudges it. Every measure feeds several of these at
 // once, so no single look decides any one thing, but the feeling of what you looked at carries through.
 // While the rounds run it is a small pale glow that grows a little each time; at the end it blooms into
-// its colours and then just keeps moving on the page by itself. Nothing on the last screen answers the eyes.
+// its colours and then just keeps moving on the page by itself. Nothing on the last screen answers the eyes, but
+// it does listen: played on the keys, it moves with the sound itself (how loud, how low or high, which notes).
 // Drawn with one WebGL fragment shader into a small offscreen canvas, then scaled up onto the page.
 window.AuraArt = (() => {
 const TAU = Math.PI * 2;
@@ -27,11 +28,17 @@ const FORM_MOODS = {
   rim:     {Cm: 0.7, Gl: 0.3, Cl: -0.3, Ed: 0.3},
   veil:    {Fl: 0.7, Cm: 0.5, Pl: 0.2},
   gather:  {Cl: 1.0, Al: 0.2, Ch: 0.2},
-  echo:    {Ge: 0.9, Cm: 0.2, Ag: 0.2}
+  echo:    {Ge: 0.9, Cm: 0.2, Ag: 0.2},
+  // added with links v=2: facets (cells of light, like glass or crystal), streaks (light dragged into long lines,
+  // like a city at night), haze (clouds of coloured dust with stars in them)
+  facets:  {Ge: 0.7, Cl: 0.55, Mk: 0.3, Fl: -0.35},
+  streaks: {Ch: 0.7, Bu: 0.5, Gl: 0.3, Fl: 0.2, Cm: -0.3},
+  haze:    {Gl: 0.6, Cl: 0.5, Cm: 0.4, L: -0.4}
 };
-const FORM_KEYS = Object.keys(FORM_MOODS);
+const FORM_KEYS = Object.keys(FORM_MOODS), V1_KEYS = FORM_KEYS.slice(0, 6);
 const NOUN = {orb: ['bloom', 'pearl', 'lantern'], ribbons: ['tide', 'chorus', 'current'], rim: ['halo', 'threshold', 'rim'],
-  veil: ['veil', 'weather', 'drift'], gather: ['gathering', 'swarm', 'flock'], echo: ['echo', 'ripple', 'pulse']};
+  veil: ['veil', 'weather', 'drift'], gather: ['gathering', 'swarm', 'flock'], echo: ['echo', 'ripple', 'pulse'],
+  facets: ['mosaic', 'lattice', 'facet'], streaks: ['rush', 'trail', 'streak'], haze: ['haze', 'nebula', 'dust']};
 const HUE_NAMES = [[0, 'crimson'], [18, 'ember'], [34, 'amber'], [50, 'honey'], [68, 'citron'], [95, 'moss'], [130, 'jade'], [160, 'sea glass'],
   [182, 'teal'], [200, 'glacier'], [222, 'cobalt'], [245, 'indigo'], [268, 'violet'], [292, 'orchid'], [318, 'magenta'], [340, 'rose'], [360, 'crimson']];
 const hueName = h => { h = ((h % 360) + 360) % 360; let best = HUE_NAMES[0]; for (const e of HUE_NAMES) if (Math.abs(e[0] - h) < Math.abs(best[0] - h)) best = e; return best[1]; };
@@ -48,10 +55,12 @@ const lean = (h, w) => { const tgt = w > 0 ? 30 : 215, d = ((tgt - h + 540) % 36
 // profile: every value 0..1 with 0.5 as no leaning (see the page): L Sa Wm Bu Ve, Al Pl Mk Ab, the moods
 // Cm Ch Gl Fl Cl Ge, the eye habits Rs Ed Qk Ag, and palette: the main colours of the pictures looked at most.
 // The pictures decide what it is; the eye habits only nudge how it moves (a little faster, wider, crisper).
-function design(p, rand = Math.random) {
+// ver: the link version it is made for. Version 1 links keep the first six motions and the narrower colours, so
+// a link made before the change still opens as the same piece.
+function design(p, rand = Math.random, ver = 2) {
   const v = k => p[k] === undefined ? 0.5 : p[k], c = k => v(k) - 0.5, c01 = x => clamp(x, 0, 1);
   // which motions
-  const score = FORM_KEYS.map(f => [f, Object.entries(FORM_MOODS[f]).reduce((s, [k, wt]) => s + wt * c(k), 0) + rand() * 0.03]).sort((a, b) => b[1] - a[1]);
+  const score = (ver >= 2 ? FORM_KEYS : V1_KEYS).map(f => [f, Object.entries(FORM_MOODS[f]).reduce((s, [k, wt]) => s + wt * c(k), 0) + rand() * 0.03]).sort((a, b) => b[1] - a[1]);
   const w = {}; FORM_KEYS.forEach(f => { w[f] = 0; });
   w[score[0][0]] = 1;
   w[score[1][0]] = clamp(0.75 - (score[0][1] - score[1][1]) * 4, 0.1, 0.7);
@@ -66,10 +75,12 @@ function design(p, rand = Math.random) {
     const order = [], left = n.slice(); while (order.length < 4) for (let i = 0; i < left.length && order.length < 4; i++) if (left[i] > 0) { order.push(i); left[i]--; }
     cols = order.map((ci, k) => {
       const q = pal[ci], rep = order.slice(0, k).filter(x => x === ci).length;
-      const s = clamp(q.s * 1.15 + 0.08, 0.12, 0.97) * satK, l = clamp(q.l, 0.42, 0.66) + (rep ? (rep % 2 ? 0.09 : -0.08) : 0);
-      return hslRgb(q.h + (rep ? (rep % 2 ? 9 : -9) : 0), clamp(s, 0, 1), l);
+      // version 2 keeps more of each colour's own lightness, so pastels stay pale and deep colours stay deep
+      const s = clamp(q.s * 1.15 + 0.08, 0.12, 0.97) * satK, l = (ver >= 2 ? clamp(q.l, 0.32, 0.76) : clamp(q.l, 0.42, 0.66)) + (rep ? (rep % 2 ? 0.09 : -0.08) : 0);
+      return hslRgb(q.h + (rep ? (rep % 2 ? 9 : -9) : 0), clamp(s, 0, 1), clamp(l, 0.06, 0.9));
     });
-    names = [pal[0], pal[1]].filter(Boolean).map(q => q.s < 0.14 ? 'silver' : hueName(q.h));
+    const shade = q => ver < 2 ? '' : q.l > 0.7 ? 'pale ' : q.l < 0.3 ? 'deep ' : '';
+    names = [pal[0], pal[1]].filter(Boolean).map(q => q.s < 0.14 ? 'silver' : shade(q) + hueName(q.h));
   } else {   // nothing colourful held the eyes: pale, nearly colourless light
     const h0 = lean(p.hue === null || p.hue === undefined ? 215 : p.hue, c('Wm') * 2);
     cols = [0, 1, 2, 3].map(i => hslRgb(h0 + i * 12, 0.12 + 0.04 * i, 0.6 + 0.04 * (i % 2)));
@@ -100,7 +111,7 @@ function design(p, rand = Math.random) {
   return P;
 }
 // before it blooms: a pale, quiet glow with no leanings at all
-const SEED = {w: {orb: 1, ribbons: 0, rim: 0, veil: 0, gather: 0, echo: 0}, cols: [[0.86, 0.88, 0.92], [0.7, 0.74, 0.82], [0.95, 0.93, 0.9], [0.78, 0.8, 0.86]],
+const SEED = {w: {orb: 1, ribbons: 0, rim: 0, veil: 0, gather: 0, echo: 0, facets: 0, streaks: 0, haze: 0},cols: [[0.86, 0.88, 0.92], [0.7, 0.74, 0.82], [0.95, 0.93, 0.9], [0.78, 0.8, 0.86]],
   bg: null, light: 0, sym: 0, speed: 0.4, turb: 0.3, count: 3, angle: 0, scale: 0.85, sharp: 0.3, seed: 3, title: ''};
 
 // ---------- the shader ----------
@@ -109,14 +120,15 @@ const FS = `
 precision highp float;
 varying vec2 vUv;
 uniform vec2 uRes; uniform float uT, uK, uSeed;
-uniform vec3 uWa, uWb;
+uniform vec3 uWa, uWb, uWc;
 uniform vec3 uC0, uC1, uC2, uC3, uBg;
 uniform float uSpeed, uTurb, uCount, uAngle, uScale, uSharp, uSym, uLight;
+uniform float uTwist, uShift; uniform vec2 uRing;
 float hash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
   return mix(mix(hash(i), hash(i + vec2(1., 0.)), u.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), u.x), u.y); }
 float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + vec2(1.7, 9.2); a *= .5; } return v; }
-vec3 pal(float x){ x = fract(x) * 4.;
+vec3 pal(float x){ x = fract(x + uShift) * 4.;
   vec3 c = mix(uC0, uC1, smoothstep(0., 1., x)); c = mix(c, uC2, smoothstep(1., 2., x));
   c = mix(c, uC3, smoothstep(2., 3., x)); return mix(c, uC0, smoothstep(3., 4., x)); }
 mat2 rot(float a){ float c = cos(a), s = sin(a); return mat2(c, -s, s, c); }
@@ -192,9 +204,46 @@ vec3 echo(vec2 p, float t, float k){
   }
   return c + pal(t * .05) * exp(-r * r * 16. / uScale) * .45 * k;
 }
+vec3 facets(vec2 p, float t, float k){
+  vec2 s = p * (2. + uCount * .3) / uScale;
+  s += (vec2(fbm(s * .5 + t * .05), fbm(s * .5 + 7.3 - t * .05)) - .5) * 1.4 * uTurb;
+  vec2 i = floor(s), f = fract(s), id = vec2(0.);
+  float d1 = 9., d2 = 9.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y));
+    vec2 o = vec2(hash(i + g + uSeed), hash(i + g + uSeed + 17.)); o = .5 + .42 * sin(t * .35 + 6.2831853 * o);
+    float d = length(g + o - f); if (d < d1) { d2 = d1; d1 = d; id = i + g; } else if (d < d2) d2 = d; }
+  float line = 1. - smoothstep(0., .03 + .14 * (1. - uSharp), d2 - d1);
+  float cell = hash(id + uSeed * .37);
+  float glow = .2 + .8 * smoothstep(.15, 1., .5 + .5 * sin(t * .55 + cell * 6.2831853));
+  float fall = exp(-dot(p, p) * .8 / (uScale * uScale * (.2 + .8 * k)));
+  return (pal(cell + t * .02) * glow * .6 * (1. - line * .7) + pal(cell + .5) * line * .85) * fall * (.3 + .7 * k);
+}
+vec3 streaks(vec2 p, float t, float k){
+  p = rot(uAngle) * p;
+  vec3 c = vec3(0.);
+  for (int i = 0; i < 5; i++) { float fi = float(i);
+    vec2 q = vec2(p.x * (.5 + .1 * fi) - t * (.9 + fi * .35), p.y * (7. + fi * 3.) + fi * 7.3 + uSeed);
+    q.y += (fbm(p * 1.3 + vec2(fi * 2., t * .15)) - .5) * uTurb * 7.;
+    float n = noise(q) * .65 + noise(q * vec2(2.3, 1.)) * .35;
+    c += pal(fi / 5. + p.x * .12 + t * .03) * pow(smoothstep(.5, 1., n), 1.5 + 3. * uSharp) * 1.6;
+  }
+  return c * exp(-p.y * p.y * 1.3 / (uScale * uScale)) * (.3 + .7 * k);
+}
+vec3 haze(vec2 p, float t, float k){
+  vec2 s = p * (1.3 / uScale);
+  vec2 w = vec2(fbm(s * 1.2 + vec2(t * .04, 0.)), fbm(s * 1.2 + vec2(3.1, -t * .05)));
+  float d = fbm(s * 1.8 + w * 2. * (.6 + uTurb));
+  float dens = smoothstep(.32, .88, d) * exp(-dot(p, p) * .45 / (uScale * uScale * (.3 + .7 * k)));
+  vec2 g = floor(p * 70.);
+  float st = step(.986, hash(g + uSeed)) * (.45 + .55 * sin(t * 1.7 + hash(g + 3.) * 30.));
+  return pal(d * 1.4 + w.y * .5 + t * .01) * dens * 1.35 * (.3 + .7 * k) + vec3(st) * smoothstep(-.05, .25, dens) * .7 * k;
+}
 void main(){
   vec2 p = (vUv - .5) * vec2(uRes.x / uRes.y, 1.) * 2.;
   float t = uT * uSpeed, k = uK;
+  float r0 = length(p);
+  // between rounds it twists in on itself as it takes in what was looked at, then unwinds
+  if (abs(uTwist) > .001) p = rot(uTwist * exp(-r0 * r0 * 1.6)) * p;
   vec2 q = p;
   if (uSym > 2.5) { float n = floor(uSym + .5), s = 6.2831853 / n, a = atan(q.y, q.x), r = length(q);
     a = abs(mod(a + s * .5, s) - s * .5); q = r * vec2(cos(a), sin(a)); }
@@ -206,6 +255,12 @@ void main(){
   if (uWb.x > .01) E += uWb.x * veil(q, t, k);
   if (uWb.y > .01) E += uWb.y * gather(q, t, k);
   if (uWb.z > .01) E += uWb.z * echo(q, t, k);
+  if (uWc.x > .01) E += uWc.x * facets(q, t, k);
+  if (uWc.y > .01) E += uWc.y * streaks(q, t, k);
+  if (uWc.z > .01) E += uWc.z * haze(q, t, k);
+  // and a ring of its own colours that draws in, then breathes out
+  if (uRing.y > .001) { float th = .006 + .02 * uRing.y, d = abs(r0 - uRing.x);
+    E += pal(atan(p.y, p.x) / 6.2831853 + uT * .07) * uRing.y * (th / (d + th)) * .9; }
   vec3 dark = 1. - exp(-(uBg + E) * 1.3);
   float al = 1. - exp(-dot(E, vec3(.3, .5, .2)) * 2.);
   vec3 tint = E / (max(max(E.r, E.g), E.b) + 1e-3);
@@ -217,7 +272,9 @@ void main(){
 
 function create(opts = {}) {
   const sound = opts.sound || (() => {});
-  const S = {grow: 0, hatched: false, hatchAt: -9, tempo: 1, from: null, to: null, swelled: false, pulse: 0, lastT: 0, phase: 0};
+  const S = {grow: 0, hatched: false, hatchAt: -9, tempo: 1, from: null, to: null, swelled: false, pulse: 0, lastT: 0, phase: 0,
+    learn: null, fx: {twist: 0, ring: 0, ringK: 0, shift: 0},
+    heard: null, au: {lvl: 0, low: 0, high: 0, bright: 0.5, pitch: 0, bend: 0, mod: 0, lastN: 0, ringAt: -9, ringV: 0}};
   const BLOOM = 2.8;   // seconds from the pale seed to the full piece
   let now = 0, cur = null, bgPage = [0.035, 0.035, 0.045];
 
@@ -232,7 +289,7 @@ function create(opts = {}) {
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['uRes', 'uT', 'uK', 'uSeed', 'uWa', 'uWb', 'uC0', 'uC1', 'uC2', 'uC3', 'uBg', 'uSpeed', 'uTurb', 'uCount', 'uAngle', 'uScale', 'uSharp', 'uSym', 'uLight']) U[n] = gl.getUniformLocation(prog, n);
+    for (const n of ['uRes', 'uT', 'uK', 'uSeed', 'uWa', 'uWb', 'uWc', 'uTwist', 'uShift', 'uRing', 'uC0', 'uC1', 'uC2', 'uC3', 'uBg', 'uSpeed', 'uTurb', 'uCount', 'uAngle', 'uScale', 'uSharp', 'uSym', 'uLight']) U[n] = gl.getUniformLocation(prog, n);
   }
   // a fine grain laid over everything, so the light has some tooth
   const grain = document.createElement('canvas'); grain.width = grain.height = 160;
@@ -253,6 +310,8 @@ function create(opts = {}) {
     gl.viewport(0, 0, w, h);
     gl.uniform2f(U.uRes, w, h); gl.uniform1f(U.uT, t); gl.uniform1f(U.uK, k); gl.uniform1f(U.uSeed, D.seed);
     gl.uniform3f(U.uWa, D.w.orb, D.w.ribbons, D.w.rim); gl.uniform3f(U.uWb, D.w.veil, D.w.gather, D.w.echo);
+    gl.uniform3f(U.uWc, D.w.facets || 0, D.w.streaks || 0, D.w.haze || 0);
+    gl.uniform1f(U.uTwist, S.fx.twist); gl.uniform1f(U.uShift, S.fx.shift || 0); gl.uniform2f(U.uRing, S.fx.ring, S.fx.ringK);
     D.cols.forEach((c, i) => gl.uniform3f(U['uC' + i], c[0], c[1], c[2]));
     gl.uniform3f(U.uBg, D.bg[0], D.bg[1], D.bg[2]);
     gl.uniform1f(U.uSpeed, D.speed * Math.sqrt(S.tempo)); gl.uniform1f(U.uTurb, D.turb); gl.uniform1f(U.uCount, D.count);
@@ -274,22 +333,128 @@ function create(opts = {}) {
     g.restore();
   }
 
-  function hatch(design) { S.to = design; S.hatched = true; S.hatchAt = now; S.swelled = false; }
+  // ---------- between the rounds: taking in what was just looked at ----------
+  // After each glimpse the four pictures break up into motes of their own main colours, more and brighter from
+  // the ones the eyes stayed on, and spiral into the glow. It draws in (a ring of light closing on it, a twist),
+  // then breathes out (the ring rippling away, the twist unwinding) and settles a little bigger and a little more
+  // like the reading so far: its colours and its kinds of motion lean that way, held back so the end still opens.
+  //   learn({quads: [{x, y, w, h (0..1 of the screen), cols: [{rgb: [0..255 x3], w}], share}], design, amount})
+  const seedNow = () => Object.assign({}, SEED, {bg: bgPage});
+  const kOf = gr => 0.12 + 0.5 * sm(clamp(gr, 0, 1));
+  function base(t) {   // the look before it blooms, at time t
+    const L = S.learn; if (!L) return {D: seedNow(), k: kOf(S.grow)};
+    const e = sm(clamp((t - L.at - 0.95) / 0.9, 0, 1));
+    return {D: mix(L.from, L.to, e), k: lerp(L.k0, kOf(S.grow), e)};
+  }
+  function learn(info) {
+    // the page's clock: it is not drawn while the pictures are up, so its own may be seconds behind
+    const t = info.t === undefined ? now : (now = info.t), b = base(t), seed = seedNow();
+    let to = seed;
+    if (info.design) {   // the reading so far, with the page's own dark ground kept (the ground changes only at the end)
+      const d = Object.assign({}, info.design, {bg: seed.bg, light: 0});
+      to = mix(seed, d, clamp(info.amount || 0, 0, 0.6));
+      // its colours come round sooner than its shape, so each round's colours can be seen arriving
+      const ca = clamp(info.colour === undefined ? (info.amount || 0) * 1.8 : info.colour, 0, 0.9);
+      to.cols = seed.cols.map((c, i) => c.map((x, j) => lerp(x, d.cols[i][j], ca)));
+    }
+    const dir = S.learn ? -S.learn.dir : 1, parts = [];
+    for (const [qi, q] of (info.quads || []).entries()) {
+      const cols = (q.cols && q.cols.length ? q.cols : [{rgb: [236, 232, 224], w: 1}]), tw = cols.reduce((s, c) => s + c.w, 0) || 1;
+      const n = Math.round(8 + 46 * clamp(q.share, 0, 1));
+      for (let i = 0; i < n; i++) {
+        let r = Math.random() * tw, c = cols[0]; for (const cc of cols) { r -= cc.w; if (r <= 0) { c = cc; break; } }
+        parts.push({x: q.x + q.w * (0.08 + 0.84 * Math.random()), y: q.y + q.h * (0.08 + 0.84 * Math.random()),
+          rgb: c.rgb.map(v => Math.round(clamp(v * 1.15 + 18, 0, 255))).join(','), delay: Math.random() * 0.28 + qi * 0.03,
+          dur: 0.55 + Math.random() * 0.3, swirl: dir * (0.9 + Math.random() * 1.1), size: 0.8 + Math.random() * 1.8,
+          bright: 0.35 + 0.65 * clamp(q.share * 1.6, 0, 1), endR: 0.05 + Math.random() * 0.45});
+      }
+    }
+    S.learn = {at: t, from: b.D, to, k0: b.k, dir, parts};
+    sound('absorb');
+  }
+  // the ring, the twist and the in-breath, from how long ago it started taking things in
+  function learnFx(t, k) {
+    const L = S.learn, fx = S.fx; fx.twist = 0; fx.ringK = 0;
+    if (!L) return k;
+    const a = t - L.at, R = 0.52 * 0.85 * (0.3 + 0.7 * k);   // the glow's edge, in the shader's units
+    if (a < 1.05) {
+      const i = sm(clamp((a - 0.45) / 0.6, 0, 1));
+      fx.twist = L.dir * 1.5 * i; fx.ring = lerp(1.25, R * 1.05, i); fx.ringK = 0.75 * sm(clamp((a - 0.35) / 0.4, 0, 1));
+      return k * (1 - 0.16 * i);
+    }
+    const u = a - 1.05;
+    fx.twist = L.dir * 1.5 * Math.exp(-3.2 * u) * Math.cos(6 * u);
+    if (u < 1.2) { fx.ring = R * 1.05 + u * 1.5; fx.ringK = 0.75 * (1 - u / 1.2) ** 2; }
+    return k * (1 - 0.16 * Math.exp(-6 * u)) * (1 + 0.1 * Math.sin(Math.PI * clamp(u / 0.9, 0, 1)) * Math.exp(-u));
+  }
+  // the motes, drawn over the pictures as they go
+  function drawLearn(g, W, H, t) {
+    const L = S.learn; if (!L || S.hatched) return;
+    const a = t - L.at; if (a > 1.3) return;
+    const cx = W / 2, cy = H / 2, Rpx = 0.52 * 0.85 * (0.3 + 0.7 * base(t).k) * H / 2;
+    const at = (p, u) => {
+      const sx = p.x * W - cx, sy = p.y * H - cy, r0 = Math.hypot(sx, sy), a0 = Math.atan2(sy, sx), e = u * u;
+      const r = lerp(r0, Rpx * p.endR, e), an = a0 + p.swirl * e;
+      return [cx + Math.cos(an) * r, cy + Math.sin(an) * r];
+    };
+    g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    for (const p of L.parts) {
+      const u = (a - p.delay) / p.dur; if (u <= 0 || u >= 1) continue;
+      const al = p.bright * sm(clamp(u / 0.18, 0, 1)) * (u > 0.85 ? (1 - u) / 0.15 : 1);
+      const [x, y] = at(p, u), [x0, y0] = at(p, Math.max(0, u - 0.09));
+      g.strokeStyle = `rgba(${p.rgb},${(al * 0.55).toFixed(3)})`; g.lineWidth = p.size;
+      g.beginPath(); g.moveTo(x0, y0); g.lineTo(x, y); g.stroke();
+      g.fillStyle = `rgba(${p.rgb},${(al * 0.22).toFixed(3)})`; g.beginPath(); g.arc(x, y, p.size * 3.2, 0, TAU); g.fill();
+      g.fillStyle = `rgba(${p.rgb},${al.toFixed(3)})`; g.beginPath(); g.arc(x, y, p.size, 0, TAU); g.fill();
+    }
+    g.restore();
+  }
+
+  function hatch(design) { S.from = base(now).D; S.k0 = base(now).k; S.to = design; S.hatched = true; S.hatchAt = now; S.swelled = false; S.fx.twist = S.fx.ringK = 0; }
   function draw(g, W, H, t, finish = 0) {
     now = t;
-    const seed = Object.assign({}, SEED, {bg: bgPage});
     let D, k;
-    if (!S.hatched) { D = seed; k = 0.12 + 0.5 * sm(clamp(S.grow, 0, 1)); }
+    if (!S.hatched) { const b = base(t); D = b.D; k = learnFx(t, b.k); }
     else {
       const u = clamp((t - S.hatchAt) / BLOOM, 0, 1), e = sm(u);
       if (!S.swelled) { S.swelled = true; sound('swell'); }
-      D = mix(seed, S.to, e); k = lerp(0.12 + 0.5 * sm(clamp(S.grow, 0, 1)), 1, sm(clamp(u * 1.3, 0, 1)));
+      D = mix(S.from || seedNow(), S.to, e); k = lerp(S.k0 === undefined ? kOf(S.grow) : S.k0, 1, sm(clamp(u * 1.3, 0, 1)));
     }
-    // notes played on the last screen make the light swell a little and stir faster for a moment
+    // on the last screen it moves with the sound being played (see hear): never on its own, never at random
     const dt = clamp(t - S.lastT, 0, 0.1); S.lastT = t;
-    S.pulse *= Math.exp(-dt * 2.6);
-    if (S.pulse > 0.002) { D = Object.assign({}, D, {scale: D.scale * (1 + 0.1 * S.pulse), turb: Math.min(1, D.turb + 0.25 * S.pulse)}); k *= 1 + 0.35 * S.pulse; }
-    if (!S.hatched) S.phase = t; else S.phase += dt * (1 + 2.5 * S.pulse);   // its own clock, so it can hurry
+    let speedUp = 0;
+    if (S.hatched) {
+      const A = S.au, h = S.heard;
+      // each measure follows the sound quickly as it rises and lets go more slowly, the way a room rings on
+      const follow = (cur, x, up, down) => cur + (x - cur) * (1 - Math.exp(-dt / (x > cur ? up : down)));
+      if (h) {
+        A.lvl = follow(A.lvl, h.level, 0.035, 0.3);
+        A.low = follow(A.low, h.low * h.level, 0.05, 0.45);
+        A.high = follow(A.high, h.high * h.level, 0.04, 0.3);
+        A.bright = follow(A.bright, h.level > 0.05 ? h.bright : A.bright, 0.12, 0.8);
+        A.pitch = follow(A.pitch, clamp((h.pitch - 60) / 24, -1.5, 1.5), 0.2, 1.5);
+        A.bend = follow(A.bend, h.bend / 2, 0.06, 0.18);
+        A.mod = follow(A.mod, h.mod, 0.1, 0.3);
+        if (h.last && h.last.n !== A.lastN) { A.lastN = h.last.n; A.ringAt = t; A.ringV = h.last.vel / 127; }
+      } else { A.lvl = follow(A.lvl, 0, 1, 0.3); A.low = follow(A.low, 0, 1, 0.45); A.high = follow(A.high, 0, 1, 0.3); }
+      // louder: it swells and stirs faster; more bass: it spreads wider; more treble: its edges fray; a brighter
+      // tone: crisper; higher notes slide its colours along and tilt it; the bend twists it; modulation ruffles it
+      const on = A.lvl;
+      D = Object.assign({}, D, {
+        scale: D.scale * (1 + 0.07 * on + 0.16 * A.low),
+        turb: clamp(D.turb + 0.3 * A.high + 0.18 * A.mod * on, 0, 1),
+        sharp: clamp(D.sharp + 0.35 * (A.bright - 0.5) * on, 0, 1),
+        angle: D.angle + 0.35 * A.pitch
+      });
+      k *= 1 + 0.2 * on;
+      speedUp = 1.5 * on;
+      S.fx.shift = 0.12 * A.pitch;
+      S.fx.twist = 0.55 * A.bend;
+      // each note sends one ring of light out from the middle, as strong as it was struck
+      const ra = t - A.ringAt;
+      if (ra < 2.4) { S.fx.ring = 0.04 + ra * 0.85; S.fx.ringK = 0.5 * A.ringV * Math.exp(-ra * 1.6); } else S.fx.ringK = 0;
+    }
+    if (!S.hatched) S.phase = t; else S.phase += dt * (1 + speedUp);   // its own clock, so it can hurry while sounding
     cur = D;
     if (gl) { render(W, H, D, k, S.phase); g.save(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(glc, 0, 0, W, H); g.restore(); }
     else fallback(g, W, H, D, k, t);
@@ -353,11 +518,12 @@ function create(opts = {}) {
     g.restore();
   }
 
-  return {hatch, draw, drawChoice, setTempo: v => { S.tempo = v; }, grow: k => { S.grow = k; }, hatched: () => S.hatched,
-    pulse: v => { S.pulse = Math.min(1.6, S.pulse + 0.35 + 0.45 * v); },
+  return {hatch, draw, drawChoice, learn, drawLearn, setTempo: v => { S.tempo = v; }, grow: k => { S.grow = k; }, hatched: () => S.hatched,
+    // hear(synth.listen()) each frame on the last screen (null when nothing is playing)
+    hear: info => { S.heard = info; },
     setPage: rgb => { bgPage = rgb; }, gl: !!gl,
     name: () => ({name: S.to ? S.to.title : ''}),
-    debug: () => ({design: S.to, cur, grow: S.grow, hatched: S.hatched})};
+    debug: () => ({design: S.to, cur, grow: S.grow, hatched: S.hatched, now, fx: S.fx, au: S.au, heard: S.heard, learn: S.learn && {at: S.learn.at, parts: S.learn.parts.length, to: S.learn.to}})};
 }
 return {create, design, FORM_MOODS};
 })();

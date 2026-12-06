@@ -5,7 +5,8 @@
 // into echoes, geometric ones make hollow square-wave tones with a fifth in them and a ping-pong delay.
 // Light, colourful and warm leanings shade the filter and the room. Nothing is picked from a list: every mood feeds
 // every setting a little, so two people rarely get the same sound.
-// design(profile) -> patch (plain numbers);  create(audioContext, patch, destination) -> a polyphonic instrument.
+// design(profile) -> patch (plain numbers);  create(audioContext, patch, destination) -> a polyphonic instrument,
+// whose listen() says what it sounds like at this moment (for the picture to move with).
 window.VibeSynth = (() => {
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -66,6 +67,9 @@ function create(ac, P, dest) {
   const out = ac.createGain(); out.gain.value = 0.9 * (P.level || 1);
   const comp = ac.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.2;
   out.connect(comp).connect(dest);
+  // an ear on the finished sound (after the room and the echo), so the picture can move with what is heard
+  const ear = ac.createAnalyser(); ear.fftSize = 2048; ear.smoothingTimeConstant = 0.5; comp.connect(ear);
+  const wave = new Float32Array(ear.fftSize), spec = new Float32Array(ear.frequencyBinCount);
   const bus = ac.createGain(); bus.gain.value = 1;
   let pre = bus;
   if (P.drive > 0.05) {
@@ -144,14 +148,36 @@ function create(ac, P, dest) {
     V.oscs.forEach(o => { try { o.stop(end); } catch (e) {} });
     setTimeout(() => { try { trem.disconnect(V.tremG.gain); } catch (e) {} V.tremG.disconnect(); }, (end - t) * 1000 + 200);
   }
-  let sustainOn = false;
+  let sustainOn = false, bendNow = 0, lastOn = null;
+  // What is sounding right now, measured from the audio itself: how loud (level), how much of it is low, middle and
+  // high, how bright (the spectrum's centre of weight), plus the notes held, the last note struck, the bend and mod.
+  // All 0..1 except pitch (a MIDI note number, the held notes' average, or the last one while it rings out).
+  function listen() {
+    ear.getFloatTimeDomainData(wave);
+    let ss = 0; for (let i = 0; i < wave.length; i++) ss += wave[i] * wave[i];
+    const rms = Math.sqrt(ss / wave.length), level = clamp((20 * Math.log10(rms + 1e-9) + 54) / 44, 0, 1);
+    ear.getFloatFrequencyData(spec);
+    const hz = ac.sampleRate / ear.fftSize;
+    let lo = 0, mid = 0, hi = 0, tot = 0, cw = 0;
+    for (let i = 1; i < spec.length; i++) {
+      const f = i * hz; if (f > 12000) break;
+      const p = Math.pow(10, spec[i] / 10); tot += p; cw += p * Math.log2(f / 60);
+      if (f < 260) lo += p; else if (f < 2000) mid += p; else hi += p;
+    }
+    const held = [...voices.keys()];
+    return {level, low: tot ? lo / tot : 0, mid: tot ? mid / tot : 0, high: tot ? hi / tot : 0,
+      bright: tot ? clamp(cw / tot / 7.6, 0, 1) : 0,
+      pitch: held.length ? held.reduce((s, m) => s + m, 0) / held.length : lastOn ? lastOn.m : 60,
+      notes: held.length, last: lastOn, bend: bendNow, mod};
+  }
   const api = {
-    patch: P,
+    patch: P, listen,
     noteOn(m, vel = 96) {
       if (ac.state === 'suspended' && !('length' in ac)) ac.resume();   // (not for an offline render)
       if (voices.has(m)) { voiceOff(voices.get(m)); voices.delete(m); order = order.filter(x => x !== m); }
       while (order.length >= 12) { const old = order.shift(); voiceOff(voices.get(old)); voices.delete(old); }
       voices.set(m, voiceOn(m, vel)); order.push(m);
+      lastOn = {m, vel, at: ac.currentTime, n: (lastOn ? lastOn.n : 0) + 1};
     },
     noteOff(m) {
       const V = voices.get(m); if (!V) return;
@@ -162,7 +188,7 @@ function create(ac, P, dest) {
       sustainOn = on;
       if (!on) for (const [m, V] of [...voices]) if (V.sustained) { voiceOff(V); voices.delete(m); order = order.filter(x => x !== m); }
     },
-    bend(semis) { bend.offset.setTargetAtTime(semis * 100, ac.currentTime, 0.04); },
+    bend(semis) { bendNow = semis; bend.offset.setTargetAtTime(semis * 100, ac.currentTime, 0.04); },
     mod(x) {   // 0..1: deeper vibrato and tremolo, like a mod wheel
       mod = clamp(x, 0, 1);
       vib.gain.setTargetAtTime(P.vibrato + mod * 38, ac.currentTime, 0.08);

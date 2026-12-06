@@ -13,7 +13,8 @@
    COLOUR near-black ground; all colour comes from the piece, which takes it from where the eyes went
    TYPE Manrope, light weights; the caption is lower case and letter-spaced
    LAYOUT full-bleed canvas; intro centred; at the end the light has the screen, caption bottom-right, save/again bottom-left
-   EYES the eyes make everything, but nothing on screen ever answers them; on the last screen the tracker is paused */
+   EYES the eyes make everything, but nothing on screen ever answers them; on the last screen the tracker is paused
+   MOUSE without a camera (or without wanting one), the pointer stands in for the eyes: rest it on what you like */
 :root{color-scheme:dark;--bg:#09090c;--ink:#efece6;--dot:#e9e6df;--quiet:#9b9ca2;--warm:#c9b38f;--panel:rgba(14,14,18,.86);--edge:rgba(239,236,230,.16)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
@@ -21,6 +22,7 @@ body{background:var(--bg);color:var(--ink);font:15px/1.5 Manrope,system-ui,sans-
 #stage{position:fixed;inset:0}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 body.rounds #cv{cursor:none}
+body.rounds.mouse #cv{cursor:default}
 .panel{position:absolute;background:var(--panel);border:1px solid var(--edge);border-radius:14px;padding:20px 24px;-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 #intro{left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 32px))}
 #intro p{margin:0;font-weight:300;font-size:21px;line-height:1.3;letter-spacing:.005em}
@@ -45,6 +47,7 @@ button.main:hover{background:#ffffff}
 </style>
 <script src="world-photos.js"></script>
 <script src="more-photos.js"></script>
+<script src="extra-photos.js"></script>
 <script src="creature-art.js"></script>
 <script src="aura-art.js"></script>
 </head>
@@ -57,6 +60,7 @@ button.main:hover{background:#ffffff}
     <p id="introMsg" aria-live="polite"></p>
     <div class="acts">
       <button id="begin" class="main" type="button">Begin</button>
+      <button id="mouse" type="button">Use the mouse instead</button>
     </div>
   </div>
   <div class="panel" id="reveal">

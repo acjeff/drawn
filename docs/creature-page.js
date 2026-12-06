@@ -15,7 +15,9 @@ const GLIMPSES = 9, GLIMPSE = 3600, DEAD = 0.07;
 const KIND = {sky: 'Pl', land: 'Pl', light: 'Pl', life: 'Al', thing: 'Mk', colour: 'Ab', shape: 'Ab', eyes: 'Ab', line: 'Ab'};
 const pool = key => (PHOTOS[key] || CreatureArt.CHOICES[key].map(name => ({name, abstract: true, src: 'choice:' + key + ':' + name})))
   .map(p => Object.assign({key}, p));
-const ALL = ['sky', 'land', 'light', 'life', 'thing', 'colour', 'shape', 'eyes', 'line'].flatMap(pool);
+// photos added later (extra-photos.js) go on the end, so every older picture keeps its number (links use them)
+const ALL = ['sky', 'land', 'light', 'life', 'thing', 'colour', 'shape', 'eyes', 'line'].flatMap(pool)
+  .concat((window.EXTRA_PHOTOS || []).map(p => Object.assign({}, p)));
 
 // ---------- what each picture feels like ----------
 // Hand-tagged, 0..1: calm, charged, glowing, flowing, clustered, geometric. Together with what the pixels say
@@ -70,7 +72,9 @@ const BGRGB = (h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(','
 const DOTRGB = (h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(','))(/^#[0-9a-f]{6}$/i.test(DOT) ? DOT : '#2b2e33');
 // what the eyes make: a creature (creature-art.js) or, with <html data-art="aura">, a field of light (aura-art.js)
 const ENGINE = document.documentElement.dataset.art === 'aura' ? window.AuraArt : window.CreatureArt;
-const designFor = p => ENGINE.design ? ENGINE.design(p) : ENGINE.fromProfile(p);
+// ver: the link version the result belongs to (see "a result as a link"); older links keep the older way of designing
+const LINK_V = 2;
+const designFor = (p, ver = LINK_V) => ENGINE.design ? ENGINE.design(p, Math.random, ver) : ENGINE.fromProfile(p);
 const newArt = () => { const a = ENGINE.create({sound: sfx, style: STYLE}); if (a.setPage) a.setPage(BGRGB.split(',').map(v => v / 255)); return a; };
 let plan = [], round = 0, glimpses = [], profile = null, art = newArt(), show = null, calib = null, cameraOn = false;
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -100,7 +104,7 @@ function makePlan() {
     else load(p).then(im => { if (im) { ready.set(p.src, im); if (!feats.has(p.src)) feats.set(p.src, measure(im)); } });
   }
 }
-const PHOTO_N = ALL.filter(p => !p.abstract).length;
+const PHOTO_N = new Set(ALL.filter(p => !p.abstract).map(p => p.src)).size;   // (a photo listed twice loads once)
 // the glimpse for this round, picked once enough pictures have arrived (or after a short wait regardless)
 function ensureGlimpse(r, waited) {
   if (!plan[r] && (ready.size >= Math.min(PHOTO_N, 20) || waited > 4000)) plan[r] = pickGlimpse(r);
@@ -252,7 +256,22 @@ function endShow(now) {
   glimpses.push({items: [0, 1, 2, 3].map(q => plan[round].opts[s.layout[q]]), dwell: s.dwell.slice(), visits: s.visits.slice(),
     firstQ: s.firstQ, firstAt: s.firstAt, switches: s.switches, edge: s.seen ? s.edge / s.seen : 0, seen: s.seen});
   chime(round);
+  takeIn();
   setPhase('fade');
+}
+// The light takes in the glimpse that just ended: each quarter's own colours, by how much the eyes stayed there,
+// and leans a little towards the reading so far (more so as the run goes on).
+function takeIn() {
+  if (!art.learn) return;
+  const g = glimpses[glimpses.length - 1], a = g.seen > 0.3 ? shares(g) : [0.25, 0.25, 0.25, 0.25];
+  const quads = [0, 1, 2, 3].map(q => {
+    const it = g.items[q], r = quadRect(q), f = feats.get(it.src) || {};
+    return {x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H, share: a[q], cols: (f.cols || []).map(c => ({rgb: c.rgb, w: c.w}))};
+  });
+  let design = null;
+  try { design = withSeed(1234567, () => designFor(tidyProfile(readProfile()), LINK_V)); } catch (err) {}
+  const n = glimpses.length / GLIMPSES;
+  art.learn({t: performance.now() / 1000, quads, design, amount: 0.12 + 0.36 * n, colour: 0.35 + 0.5 * n});
 }
 function tickRounds(now, dt) {
   const age = now - phaseAt;
@@ -261,7 +280,8 @@ function tickRounds(now, dt) {
     const near = ptr.in && Math.hypot(ptr.x - W / 2, ptr.y - H / 2) < 0.2 * Math.min(W, H);
     if (near) { if (!calib.nearSince) calib.nearSince = now; } else calib.nearSince = 0;
     const settled = calib.nearSince && now - calib.nearSince > 300;
-    if (age > 700 && ensureGlimpse(round, age) && roundReady(round) && (settled || age > 2600)) startShow(now);
+    // (and until the light has breathed out what it took in from the last one)
+    if (age > (art.learn ? 1150 : 700) && ensureGlimpse(round, age) && roundReady(round) && (settled || age > 2600)) startShow(now);
   } else if (phase === 'show') {
     if (place.bad) { phaseAt += dt * 1000; show.born += dt * 1000; show.cur = -1; return; }   // paused until the face is back
     if (age > GLIMPSE) { endShow(now); return; }
@@ -278,7 +298,8 @@ function tickRounds(now, dt) {
       if (show.firstQ < 0) { show.firstQ = q; show.firstAt = now - show.born; }
     }
   } else if (phase === 'fade') {
-    if (age > 700) {
+    // the last glimpse waits for its colours to reach the light before it opens
+    if (age > (round === GLIMPSES - 1 && art.learn ? 1150 : 700)) {
       round++; calib.nearSince = 0; art.grow(round / GLIMPSES);
       if (round < GLIMPSES) setPhase('center'); else startReveal();
     }
@@ -352,9 +373,11 @@ function readProfile() {
 // Everything a result is made from fits in the address: the reading (each leaning as a whole percent), its colours,
 // the dice it was made with (a seed), and which photos were shown (for the credits). Opening the link makes the
 // same piece and the same sound again, with nothing recorded anywhere: it is all in the link itself, after the #.
-//   #v=1&seed=…&p=L40.Sa34.…&c=hue.sat.light.weight~…&ph=photo numbers in base 36
+//   #v=2&seed=…&p=L40.Sa34.…&c=hue.sat.light.weight~…&ph=photo numbers in base 36
+// v=1 links (before the facets, streaks and haze, and the wider colours) still open, designed the v=1 way. New photos
+// only ever go on the end of ALL, so the photo numbers in old links still point at the same photos.
 const PK = ['L', 'Sa', 'Wm', 'Bu', 'Ve', 'Al', 'Pl', 'Mk', 'Ab', 'Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge', 'Rs', 'Ed', 'Qk', 'Ag'];
-let resultSeed = 0, sharedPhotos = null;
+let resultSeed = 0, resultV = LINK_V, sharedPhotos = null;
 const pct = x => Math.round(clamp(+x || 0, 0, 1) * 100) / 100;
 function tidyProfile(p) {   // the reading at the precision a link keeps, so the first showing and every reopening match
   const q = {};
@@ -378,7 +401,7 @@ function shownPhotos() {
 }
 function resultLink() {
   const p = profile;
-  const parts = ['v=1', 'seed=' + resultSeed.toString(36),
+  const parts = ['v=' + resultV, 'seed=' + resultSeed.toString(36),
     'p=' + PK.map(k => k + Math.round(p[k] * 100)).join('.'),
     'c=' + p.palette.map(c => [c.h, Math.round(c.s * 100), Math.round(c.l * 100), Math.round(c.w * 100)].join('.')).join('~'),
     'ph=' + shownPhotos().map(q => ALL.indexOf(q).toString(36)).join('.')];
@@ -386,7 +409,8 @@ function resultLink() {
 }
 function readLink(hash) {
   const q = Object.fromEntries(hash.replace(/^#/, '').split('&').map(s => { const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), decodeURIComponent(s.slice(i + 1))]; }));
-  if (q.v !== '1' || !q.p) return null;
+  const ver = +q.v;
+  if (!(ver >= 1 && ver <= LINK_V) || !q.p) return null;
   const p = {};
   for (const bit of q.p.split('.')) { const m = /^([A-Za-z]+?)(\d{1,3})$/.exec(bit); if (m && PK.includes(m[1])) p[m[1]] = clamp(+m[2] / 100, 0, 1); }
   for (const k of PK) if (p[k] === undefined) p[k] = 0.5;
@@ -394,7 +418,7 @@ function readLink(hash) {
     .filter(c => [c.h, c.s, c.l, c.w].every(isFinite));
   p.hue = p.palette.length ? p.palette[0].h : null;
   const photos = (q.ph || '').split('.').filter(Boolean).map(s => ALL[parseInt(s, 36)]).filter(x => x && !x.abstract);
-  return {p, seed: parseInt(q.seed || '0', 36) >>> 0, photos};
+  return {p, seed: parseInt(q.seed || '0', 36) >>> 0, photos, ver};
 }
 // opened from a link: straight to that result, no camera, no rounds
 function openShared(r) {
@@ -403,7 +427,7 @@ function openShared(r) {
   el('again').textContent = 'Make your own';
   startReveal(r);
 }
-addEventListener('hashchange', () => { if (/[#&]v=1/.test(location.hash) && (phase !== 'reveal' || location.href !== resultLink())) location.reload(); });
+addEventListener('hashchange', () => { if (/[#&]v=\d/.test(location.hash) && (phase !== 'reveal' || location.href !== resultLink())) location.reload(); });
 
 // ---------- reveal ----------
 // The creature is left on the page to live its own life; the eyes are done, so the tracker is paused, and the
@@ -413,8 +437,9 @@ function startReveal(shared) {
   // its dice with it instead, so it comes out exactly the same.
   profile = shared ? shared.p : tidyProfile(readProfile());
   resultSeed = shared ? shared.seed : (Math.random() * 2147483647) >>> 0;
+  resultV = shared ? shared.ver : LINK_V;
   art.setTempo(0.7 + 0.7 * profile.Qk);   // eyes quick to land make a quick creature
-  withSeed(resultSeed, () => art.hatch(designFor(profile)));
+  withSeed(resultSeed, () => art.hatch(designFor(profile, resultV)));
   if (!shared) try { history.replaceState(null, '', resultLink()); } catch (err) {}   // the address is now this result's link
   setPhase('reveal');
   el('reveal').classList.add('on');
@@ -487,7 +512,7 @@ addEventListener('keydown', e => {
     if (e.repeat || down.has(code)) return;
     const m = clamp(60 + octave * 12 + KEYMAP[code], 0, 127), s = ensureSynth(); if (!s) return;
     down.set(code, m); s.noteOn(m, velocity);
-    if (art.pulse) art.pulse(velocity / 127);
+    if (art.pulse && !art.hear) art.pulse(velocity / 127);   // (the light listens to the sound itself instead)
     return;
   }
   if (e.repeat) { if (code === 'Tab') e.preventDefault(); return; }
@@ -594,7 +619,15 @@ function draw(now) {
     ctx.globalAlpha = k * 0.16; ctx.fillStyle = DOT;
     ctx.beginPath(); ctx.arc(W / 2, H / 2, 12 + 6 * pulse, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = k * 0.8; ctx.beginPath(); ctx.arc(W / 2, H / 2, 4.5, 0, Math.PI * 2); ctx.fill();
+    // with the mouse, a quiet word for the first two rounds on what to do with it
+    if (mode === 'mouse' && round < 2) {
+      ctx.globalAlpha = k * 0.55; ctx.font = '300 14px Manrope, system-ui, sans-serif'; ctx.textAlign = 'center';
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px';
+      ctx.fillText('rest the pointer on whatever you like', W / 2, H / 2 + Math.min(W, H) * 0.3);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    }
     ctx.globalAlpha = 1;
+    if (art.drawLearn) art.drawLearn(ctx, W, H, now / 1000);
   } else if (phase === 'show') {
     // nothing on screen answers the eyes: the four just come up, slowly settle, and go
     const k = smooth(Math.min(1, age / 350)), drift = Math.min(1, age / GLIMPSE);
@@ -612,9 +645,11 @@ function draw(now) {
       ctx.globalAlpha = k; paint(p, r.x + 3, r.y + 3, r.w - 6, r.h - 6, 1.02);
     }
     ctx.globalAlpha = 1;
+    if (art.drawLearn) art.drawLearn(ctx, W, H, now / 1000);
   } else if (phase === 'reveal') {
     // the veil lifts and the creature is left on the page to live its own life
     const t = age / 1000;
+    if (art.hear) art.hear(synth && synth.listen ? synth.listen() : null);   // what is being played, as it sounds
     // the egg cracks open first (about a second); only then do the name and the taped picture come up
     world(now, VEIL * (1 - smooth(Math.min(1, t / 1.5))), smooth(Math.max(0, Math.min(1, (t - 1.6) / 2))));
   }
@@ -825,26 +860,35 @@ async function startEyes() {
     const why = m === 'blocked' ? BLOCKED
       : m === 'no-camera' ? 'No camera could be found. Connect one, then press Begin again.'
       : m === 'load' ? 'The eye tracker could not be loaded. Check your connection, then press Begin again.'
-      : m === 'no-camera-api' ? 'This browser cannot reach a camera here. Open the page from localhost in Chrome.'
+      : m === 'no-camera-api' ? 'This browser cannot reach a camera here.'
       : 'The eye tracker could not start (' + String(m || err).slice(0, 120) + '). Press Begin to try again.';
     console.error(err);
     try { window.webgazer && window.webgazer.end(); } catch (e2) {}
-    msg.textContent = why;
+    msg.textContent = why + ' Or use the mouse instead.';
     btn.disabled = false;
+    // with no camera to be had, the mouse becomes the way in
+    btn.classList.remove('main'); el('mouse').classList.add('main');
   }
 }
 el('begin').addEventListener('click', startEyes);
-// testing only, with no camera: drawnMouse() runs the rounds on the mouse pointer instead
-window.drawnMouse = () => {
-  mode = 'mouse'; el('intro').style.display = 'none'; startAudio();
+// Without a camera, or without wanting to give one: the pointer stands in for the eyes. Everything else is the
+// same: the rounds, what is kept (where it rested, how long, where it went first, how it moved), and the reading.
+function startMouse() {
+  if (mode === 'gaze') { setCamera(false); try { window.webgazer.end(); } catch (err) {} }
+  mode = 'mouse'; document.body.classList.add('mouse');
+  el('intro').style.display = 'none'; el('introMsg').textContent = ''; startAudio();
   calib = {samples: 0, lastRec: 0, nearSince: 0};
   setPhase('center');
-};
-cv.addEventListener('pointermove', ev => {
+}
+el('mouse').addEventListener('click', startMouse);
+window.drawnMouse = startMouse;   // (also how the tests run it)
+const pointAt = ev => {
   if (mode !== 'mouse') return;
   const r = cv.getBoundingClientRect();
   ptr.x = ev.clientX - r.left; ptr.y = ev.clientY - r.top; ptr.in = true; ptr.t = performance.now();
-});
+};
+cv.addEventListener('pointermove', pointAt);
+cv.addEventListener('pointerdown', pointAt);   // (a finger on a touch screen counts from where it lands)
 cv.addEventListener('pointerleave', () => { if (mode === 'mouse') ptr.in = false; });
 
 // ---------- sound: a soft chime per pick, rising through the rounds; small cartoon noises at the end ----------
@@ -877,6 +921,17 @@ function sfx(kind) {
     case 'swell':   // the light blooming: a low chord that rises and fades
       for (const [f, d] of [[196, 0], [293.66, 0.12], [392, 0.24], [587.33, 0.4]]) { tone('sine', f * 0.98, f, 3.2, 0.05, d); tone('sine', f * 1.003, f * 1.004, 3.2, 0.03, d + 0.02); }
       break;
+    case 'absorb': {   // between rounds: a soft breath in as the colours spiral into the light, and a low note as it settles
+      const n = Math.floor(ac.sampleRate * 1.2), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+      src.buffer = b; f.type = 'bandpass'; f.Q.value = 1.4;
+      f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(1500, t + 1.05);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.9); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
+      src.connect(f).connect(g).connect(out); src.start(t); src.stop(t + 1.2);
+      tone('sine', 98, 97, 1.8, 0.05, 1.05); tone('sine', 147, 146.5, 1.6, 0.025, 1.07);
+      break;
+    }
   }
 }
 function startAudio() { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (err) {} }
@@ -958,8 +1013,9 @@ window.drawnSimReveal = async (appeal, focus = 4) => {
   startReveal();
   return resultLink();
 };
+window.drawnAudio = () => ({state: ac && ac.state, time: ac && ac.currentTime, heard: synth && synth.listen ? synth.listen() : null});
 window.drawnResult = () => ({link: phase === 'reveal' ? resultLink() : null, seed: resultSeed, profile, patch, name: art.name && art.name()});
 
 // opened from a result's link: show that result
-{ const r = /[#&]v=1/.test(location.hash) && readLink(location.hash); if (r) openShared(r); }
+{ const r = /[#&]v=\d/.test(location.hash) && readLink(location.hash); if (r) openShared(r); }
 }

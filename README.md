@@ -4,6 +4,12 @@ An eye-tracked art piece. You look at four pictures at a time for a few rounds; 
 eyes moved, and what they kept returning to, it makes a field of moving light, and a synthesiser sound to match
 that you can play on your computer keyboard. Each result has its own link, so it can be shared and reopened exactly.
 
+Between rounds the light takes in what you just looked at: the pictures break into motes of their own colours,
+more from the ones you stayed on, which spiral into it, and it settles a little more like what it will become.
+On the last screen, played on the keys, the light moves with the sound itself.
+
+No camera, or rather not? "Use the mouse instead" runs the same thing on the pointer: rest it on what you like.
+
 The camera is used only in your browser to follow your eyes (with [WebGazer](https://webgazer.cs.brown.edu/));
 nothing is recorded or sent anywhere. A result link holds everything needed to remake it, after the `#`.
 
@@ -32,9 +38,10 @@ The site is the `docs/` folder (GitHub Pages publishes it as it is; there is no 
 - `docs/aura-art.js`: the moving light (one WebGL shader)
 - `docs/synth.js`: the synthesiser
 - `docs/creature-art.js`: draws the plain shape and colour pictures in the rounds
-- `docs/world-photos.js`, `docs/more-photos.js`: the photographs
+- `docs/world-photos.js`, `docs/more-photos.js`, `docs/extra-photos.js`: the photographs (new ones go on the end
+  of the list, so older result links still credit the right photos)
 
 ## Photographs
 
 The photographs are from Wikimedia Commons and are loaded from there; each keeps its author and licence
-(CC BY, CC BY-SA, CC0 or public domain), listed in the two photo files and shown under "photos" on the last screen.
+(CC BY, CC BY-SA, CC0 or public domain), listed in the photo files and shown under "photos" on the last screen.
