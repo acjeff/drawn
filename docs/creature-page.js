@@ -435,10 +435,230 @@ function paint(p, x, y, w, h, zoom = 1) {
 }
 
 // a picture filling a rectangle; zoomed in, fx/fy say which part of it stays in view (0.5, 0.5 is the middle)
+// (where a picture of iw x ih lands when it covers the rectangle: its corner and size on the page)
+function coverBox(x, y, w, h, iw, ih, zoom = 1, fx = 0.5, fy = 0.5) {
+  const s = Math.max(w / iw, h / ih) * zoom;
+  return {x: x + (w - iw * s) * fx, y: y + (h - ih * s) * fy, w: iw * s, h: ih * s};
+}
 function cover(g, im, x, y, w, h, zoom = 1, fx = 0.5, fy = 0.5) {
-  const s = Math.max(w / im.width, h / im.height) * zoom, iw = im.width * s, ih = im.height * s;
+  const b = coverBox(x, y, w, h, im.width, im.height, zoom, fx, fy);
   g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
-  g.drawImage(im, x + (w - iw) * fx, y + (h - ih) * fy, iw, ih);
+  g.drawImage(im, b.x, b.y, b.w, b.h);
+  g.restore();
+}
+
+// ---------- the light where the eyes rest ----------
+// Where the eyes (or the pointer) rest on a picture, a soft light gathers on the shape under them. It spreads from
+// the spot over whatever is like it and stops at its edges: a flood over a small grid of the picture's own colours,
+// where stepping between unlike colours or across an edge costs more, so it fills the petal or the cloud or the
+// arch that is being looked at rather than a circle. The shape's outlines catch a faint glint that ripples outward
+// from the spot along it, and when the eyes move on the light fades slowly, leaving a trace of where they have been.
+// It follows the eyes anywhere alike and stays subtle, so it answers them without drawing them anywhere.
+const LOOK = new Map();      // src -> the picture's grid: colours, edges, crossing costs, and the light on it
+let CROSS = 22;              // how much harder unlike colours and edges are to cross than plain distance
+const gazeAt = {x: 0, y: 0, on: false, t: 0};   // where the eyes are, smoothed (the tracker jitters)
+function lookMap(p) {
+  if (p.abstract) return null;
+  if (LOOK.has(p.src)) return LOOK.get(p.src);
+  const im = small.get(p.src) || ready.get(p.src); if (!im) return null;
+  let A = null;
+  try {
+    const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, sc = 150 / Math.max(iw, ih);
+    const w = Math.max(8, Math.round(iw * sc)), h = Math.max(8, Math.round(ih * sc)), n = w * h;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d', {willReadFrequently: true}); g.drawImage(im, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, col = new Float32Array(n * 3), lum = new Float32Array(n), edge = new Float32Array(n);
+    for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) col[i * 3 + k] = d[i * 4 + k] / 255; lum[i] = 0.3 * col[i * 3] + 0.59 * col[i * 3 + 1] + 0.11 * col[i * 3 + 2]; }
+    // its outlines: how sharply the light changes (Sobel), scaled so the strongest few percent are 1
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, L = k => lum[i + k];
+      const gx = L(-w + 1) + 2 * L(1) + L(w + 1) - L(-w - 1) - 2 * L(-1) - L(w - 1);
+      const gy = L(w - 1) + 2 * L(w) + L(w + 1) - L(-w - 1) - 2 * L(-w) - L(-w + 1);
+      edge[i] = Math.hypot(gx, gy);
+    }
+    const top = Float32Array.from(edge).sort()[Math.floor(n * 0.96)] || 1;
+    for (let i = 0; i < n; i++) edge[i] = Math.min(1, edge[i] / top);
+    // What it costs to step from each cell to the next one right (cx), down (cy), down-right (cd) and down-left
+    // (ce). Only a change of colour beyond the picture's own grain counts (every photo has some from cell to cell:
+    // the light should run over a textured petal but stop where the petal meets the sky), and so do strong edges.
+    const dif = (i, j) => Math.hypot(col[i * 3] - col[j * 3], col[i * 3 + 1] - col[j * 3 + 1], col[i * 3 + 2] - col[j * 3 + 2]);
+    const grain = []; for (let i = 0; i < n - 1; i += 3) if ((i + 1) % w) grain.push(dif(i, i + 1));
+    grain.sort((a, b) => a - b);
+    const floor = grain[Math.floor(grain.length * 0.6)] || 0;
+    const step = (i, j, len) => len * (1 + CROSS * Math.max(0, dif(i, j) - floor) + 3 * Math.max(0, (edge[i] + edge[j]) / 2 - 0.35));
+    const cx = new Float32Array(n), cy = new Float32Array(n), cd = new Float32Array(n), ce = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      cx[i] = x < w - 1 ? step(i, i + 1, 1) : Infinity;
+      cy[i] = y < h - 1 ? step(i, i + w, 1) : Infinity;
+      cd[i] = x < w - 1 && y < h - 1 ? step(i, i + w + 1, Math.SQRT2) : Infinity;
+      ce[i] = x > 0 && y < h - 1 ? step(i, i + w - 1, Math.SQRT2) : Infinity;
+    }
+    A = {w, h, iw, ih, col, edge, cx, cy, cd, ce, R: Math.round(0.4 * Math.min(w, h)), D: new Float32Array(n).fill(1e3), M: new Float32Array(n),
+      took: new Float32Array(n), seed: -1, win: null, live: false, rest: 0, box: null, rect: null};
+  } catch (err) { A = null; }   // (a picture the page may not read gets no light)
+  LOOK.set(p.src, A);
+  return A;
+}
+// how far each cell near the spot is from it, the cheapest way round (a geodesic distance: two sweeps each way
+// over a window around the spot, which is as far as the light can reach)
+function spread(A, s) {
+  const {w, h, D, cx, cy, cd, ce, R} = A, sx = s % w, sy = (s - sx) / w;
+  const x0 = Math.max(0, sx - R), x1 = Math.min(w - 1, sx + R), y0 = Math.max(0, sy - R), y1 = Math.min(h - 1, sy + R);
+  for (let y = y0; y <= y1; y++) D.fill(1e3, y * w + x0, y * w + x1 + 1);
+  D[s] = 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = y * w + x; let v = D[i];
+      if (x > x0) v = Math.min(v, D[i - 1] + cx[i - 1]);
+      if (y > y0) { v = Math.min(v, D[i - w] + cy[i - w]); if (x > x0) v = Math.min(v, D[i - w - 1] + cd[i - w - 1]); if (x < x1) v = Math.min(v, D[i - w + 1] + ce[i - w + 1]); }
+      D[i] = v;
+    }
+    for (let y = y1; y >= y0; y--) for (let x = x1; x >= x0; x--) {
+      const i = y * w + x; let v = D[i];
+      if (x < x1) v = Math.min(v, D[i + 1] + cx[i]);
+      if (y < y1) { v = Math.min(v, D[i + w] + cy[i]); if (x < x1) v = Math.min(v, D[i + w + 1] + cd[i]); if (x > x0) v = Math.min(v, D[i + w - 1] + ce[i]); }
+      D[i] = v;
+    }
+  }
+  A.seed = s; A.win = [x0, x1, y0, y1];
+}
+// the light on one picture, this frame: towards the shape round the spot (seed < 0: nowhere), quickly where it
+// grows and slowly where it fades; then drawn over the picture where it was painted
+function lookDraw(A, seed, dt, t, box, rect, alpha, g = ctx) {
+  if (seed >= 0 && seed !== A.seed) spread(A, seed);
+  // the longer the eyes stay on the picture, the further the light runs along the shape (from a third of the way)
+  A.rest = seed >= 0 ? A.rest + dt : 0;
+  A.box = box; A.rect = rect;
+  if (seed < 0 && !A.live) return;
+  const {w, h, D, M, R, col, edge, took} = A, up = 1 - Math.exp(-dt * 5), down = 1 - Math.exp(-dt * 0.7);
+  const reach = R * (0.35 + 0.65 * smooth(Math.min(1, A.rest / 1.6)));
+  const [x0, x1, y0, y1] = seed >= 0 && A.win ? A.win : [1, 0, 1, 0];
+  if (!A.lift) {
+    for (const k of ['lift', 'glint', 'shade']) { const c = document.createElement('canvas'); c.width = w; c.height = h; const cg = c.getContext('2d'); A[k] = {c, g: cg, img: cg.createImageData(w, h)}; }
+  }
+  const L = A.lift.img.data, E = A.glint.img.data, S = A.shade.img.data, lit = A.most || 0;
+  let most = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    let T = 0;
+    if (x >= x0 && x <= x1 && y >= y0 && y <= y1) { T = Math.max(0, 1 - D[i] / reach); T = T * T * (3 - 2 * T); }
+    const m = M[i] += (T - M[i]) * (T > M[i] ? up : down);
+    if (m > most) most = m;
+    // what the light has gathered here while the eyes were on it (the motes that fly in afterwards come from these)
+    if (seed >= 0 && m > 0.15) took[i] += m * dt;
+    const j = i * 4;
+    // the shape's own colour, a little brighter, laid softly over it (lifts and deepens it without washing it out)
+    L[j] = Math.min(255, col[i * 3] * 290 + 18); L[j + 1] = Math.min(255, col[i * 3 + 1] * 290 + 18); L[j + 2] = Math.min(255, col[i * 3 + 2] * 290 + 18);
+    L[j + 3] = m * 150;
+    // and a glint on its outlines, rippling outward from the spot
+    const rip = 0.6 + 0.4 * Math.sin(t * 3.2 - Math.min(D[i], 2 * R) * 0.5);
+    E[j] = 255; E[j + 1] = 244; E[j + 2] = 226; E[j + 3] = Math.min(255, m * Math.pow(edge[i], 1.3) * rip * 230);
+    // and the rest of this picture a shade dimmer while the eyes are on it, so the shape is lit by contrast too
+    // (a bright shape can't be made any brighter)
+    S[j] = 26; S[j + 1] = 22; S[j + 2] = 34; S[j + 3] = lit * (1 - m) * 62;
+  }
+  A.live = most > 0.004; A.most = most;
+  A.lift.g.putImageData(A.lift.img, 0, 0); A.glint.g.putImageData(A.glint.img, 0, 0); A.shade.g.putImageData(A.shade.img, 0, 0);
+  g.save();
+  g.beginPath(); g.rect(rect.x, rect.y, rect.w, rect.h); g.clip();
+  g.globalAlpha = alpha; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.globalCompositeOperation = 'source-over'; g.drawImage(A.shade.c, box.x, box.y, box.w, box.h);
+  g.globalCompositeOperation = 'soft-light'; g.drawImage(A.lift.c, box.x, box.y, box.w, box.h);
+  g.globalCompositeOperation = 'screen'; g.drawImage(A.glint.c, box.x, box.y, box.w, box.h);
+  g.restore();
+}
+// n of the pixels the light gathered on one picture, more of them from where it stayed longer, each where it sits
+// on the screen now (0..1) and in its own colour
+function gathered(A, n) {
+  if (!A || !A.box || n <= 0) return [];
+  const {w, h, took, col, box, rect} = A, idx = [], cum = [];
+  let tot = 0;
+  for (let i = 0; i < took.length; i++) if (took[i] > 0) { tot += Math.sqrt(took[i]); idx.push(i); cum.push(tot); }
+  const out = [];
+  for (let tries = 0; tot > 0 && out.length < n && tries < n * 4; tries++) {
+    const r = Math.random() * tot; let lo = 0, hi = cum.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < r) lo = mid + 1; else hi = mid; }
+    const i = idx[lo], gx = i % w, gy = (i - gx) / w;
+    const x = box.x + (gx + Math.random()) / w * box.w, y = box.y + (gy + Math.random()) / h * box.h;
+    if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) continue;   // (cropped off)
+    out.push({x: x / W, y: y / H, rgb: [col[i * 3] * 255, col[i * 3 + 1] * 255, col[i * 3 + 2] * 255]});
+  }
+  return out;
+}
+let lookLast = 0;
+// the four pictures' light this frame (from paint's own placing of them), the eyes' spot only on the one they are on
+function lookFrame(now, zoomOf, inset, alpha, follow) {
+  const dt = Math.min(0.1, (now - (lookLast || now)) / 1000); lookLast = now;
+  if (follow && ptr.in) {
+    const k = 1 - Math.exp(-dt / (mode === 'gaze' ? 0.22 : 0.05));
+    if (!gazeAt.on) { gazeAt.x = ptr.x; gazeAt.y = ptr.y; gazeAt.on = true; } else { gazeAt.x += (ptr.x - gazeAt.x) * k; gazeAt.y += (ptr.y - gazeAt.y) * k; }
+  } else gazeAt.on = false;
+  const on = gazeAt.on ? quadOf(gazeAt.x, gazeAt.y) : -1;
+  for (let q = 0; q < 4; q++) {
+    const p = plan[round].opts[show.layout[q]], A = lookMap(p); if (!A) continue;
+    const r = quadRect(q), rect = {x: r.x + inset, y: r.y + inset, w: r.w - 2 * inset, h: r.h - 2 * inset}, c = p.crop;
+    const box = coverBox(rect.x, rect.y, rect.w, rect.h, A.iw, A.ih, zoomOf * (c ? c.z : 1), c ? c.fx : 0.5, c ? c.fy : 0.5);
+    let seed = -1;
+    if (q === on) {
+      const gx = Math.floor((gazeAt.x - box.x) / box.w * A.w), gy = Math.floor((gazeAt.y - box.y) / box.h * A.h);
+      if (gx >= 0 && gx < A.w && gy >= 0 && gy < A.h) seed = gy * A.w + gx;
+    }
+    if (q === on || q === melt.q) liquify(q, ready.get(p.src) || small.get(p.src), box, rect, dt, now / 1000, alpha, q === on);
+    lookDraw(A, seed, dt, now / 1000, box, rect, alpha);
+  }
+}
+
+// ---------- the picture giving a little under the eyes ----------
+// Where the eyes (or the pointer) are, the picture is faintly liquid: a slow ripple rings out from the spot, and
+// moving drags the pixels along a little, like a thumb through wet paint, and they flow back once it stops. A small
+// disc of the picture is redrawn pixel by pixel through that warp; the warp is nothing at the disc's edge, so it
+// meets the rest of the picture unseen.
+const melt = {q: -1, k: 0, x: 0, y: 0, px: 0, py: 0, sx: 0, sy: 0, src: null, out: null};
+let MELT = 1;   // how strong
+window.drawnMelt = v => { MELT = v; };   // (for trying it out)
+function liquify(q, im, box, rect, dt, t, alpha, here, g = ctx, scale = dpr) {
+  const dpr = scale;
+  const m = melt;
+  if (here) {
+    if (m.q !== q) { m.q = q; m.k = 0; m.sx = m.sy = 0; m.px = gazeAt.x; m.py = gazeAt.y; }
+    const vx = (gazeAt.x - m.px) / Math.max(dt, 1e-3), vy = (gazeAt.y - m.py) / Math.max(dt, 1e-3);
+    m.px = m.x = gazeAt.x; m.py = m.y = gazeAt.y;
+    let tx = vx * 0.03, ty = vy * 0.03; const tl = Math.hypot(tx, ty); if (tl > 6) { tx *= 6 / tl; ty *= 6 / tl; }
+    const e = 1 - Math.exp(-dt * 4); m.sx += (tx - m.sx) * e; m.sy += (ty - m.sy) * e;
+  } else { const e = 1 - Math.exp(-dt * 3); m.sx -= m.sx * e; m.sy -= m.sy * e; }
+  m.k += ((here ? 1 : 0) - m.k) * (1 - Math.exp(-dt * (here ? 2.5 : 3)));
+  if (!here && m.k < 0.01) { m.q = -1; return; }
+  if (!im) return;
+  const R = Math.min(70, 0.15 * Math.min(rect.w, rect.h)), pd = Math.ceil(8 * dpr), S = Math.ceil(2 * R * dpr), SS = S + 2 * pd;
+  const x0 = Math.floor((m.x - R) * dpr), y0 = Math.floor((m.y - R) * dpr);   // (whole device pixels, so nothing is resampled)
+  if (!m.src || m.src.c.width !== SS) {
+    for (const [k, n] of [['src', SS], ['out', S]]) { const c = document.createElement('canvas'); c.width = c.height = n; m[k] = {c, g: c.getContext('2d', {willReadFrequently: true})}; }
+    m.img = m.out.g.createImageData(S, S);
+  }
+  // the picture under the disc (and a margin round it to pull from), exactly as it lies on the page
+  const sg = m.src.g;
+  sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, SS, SS);
+  sg.setTransform(dpr, 0, 0, dpr, -(x0 - pd), -(y0 - pd)); sg.imageSmoothingQuality = g.imageSmoothingQuality;
+  sg.drawImage(im, box.x, box.y, box.w, box.h);
+  const src = sg.getImageData(0, 0, SS, SS).data, out = m.img.data, cxd = m.x * dpr - x0, cyd = m.y * dpr - y0, R2 = R * R;
+  const k = m.k * MELT, sx = m.sx * dpr, sy = m.sy * dpr;
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const o = (j * S + i) * 4, ux = (i + 0.5 - cxd) / dpr, uy = (j + 0.5 - cyd) / dpr, r2 = ux * ux + uy * uy;
+    if (r2 >= R2) { out[o + 3] = 0; continue; }
+    const f = (1 - r2 / R2) ** 2, r = Math.sqrt(r2) || 1, rip = 0.9 * Math.sin(r * 0.11 - t * 2.4) * f * dpr;
+    // where this pixel's colour is drawn from: back along the drag, and in or out with the ripple
+    let px = i + pd - k * (f * sx + rip * ux / r), py = j + pd - k * (f * sy + rip * uy / r);
+    px = Math.max(0, Math.min(SS - 1.001, px)); py = Math.max(0, Math.min(SS - 1.001, py));
+    const ix = px | 0, iy = py | 0, fx = px - ix, fy = py - iy, a = (iy * SS + ix) * 4, b = a + SS * 4;
+    for (let c = 0; c < 4; c++) {
+      const top = src[a + c] + (src[a + 4 + c] - src[a + c]) * fx, bot = src[b + c] + (src[b + 4 + c] - src[b + c]) * fx;
+      out[o + c] = top + (bot - top) * fy;
+    }
+  }
+  m.out.g.putImageData(m.img, 0, 0);
+  g.save(); g.beginPath(); g.rect(rect.x, rect.y, rect.w, rect.h); g.clip();
+  g.globalAlpha = alpha; g.drawImage(m.out.c, x0 / dpr, y0 / dpr, S / dpr, S / dpr);
   g.restore();
 }
 
@@ -462,6 +682,9 @@ function startShow(now) {
   show = {born: now, layout: shuffle([0, 1, 2, 3]), cur: -1, lastQ: -1, dwell: [0, 0, 0, 0], visits: [0, 0, 0, 0], firstQ: -1, firstAt: 0,
     switches: 0, edge: 0, seen: 0};
   remember(plan[round].opts);
+  // (each picture starts unlit, even one seen before as a close-up)
+  for (const p of plan[round].opts) { const A = lookMap(p); if (A) { A.M.fill(0); A.took.fill(0); A.seed = -1; A.live = false; A.most = 0; A.rest = 0; } }
+  melt.q = -1; melt.k = 0;
   setPhase('show');
 }
 // the glimpse as it stands (all of it, at the end)
@@ -481,12 +704,25 @@ function endShow(now) {
 }
 // The light takes in the glimpse that just ended: each quarter's own colours, by how much the eyes stayed there,
 // and leans a little towards the reading so far (more so as the run goes on).
+// The motes are the pixels the light gathered while the eyes were on them: more from the pictures they stayed on
+// longest, and within each, more from where they lingered. (If nothing was gathered, as with no eyes or mouse at
+// all, each picture gives motes of its main colours instead; an abstract picture the eyes stayed on does too.)
+const MOTES = 96;
 function takeIn() {
   if (!art.learn) return;
   const g = glimpses[glimpses.length - 1], a = g.seen > 0.3 ? shares(g) : [0.25, 0.25, 0.25, 0.25];
+  const maps = g.items.map(it => LOOK.get(it.src) || null);
+  const held = maps.map(A => { let s = 0; if (A) for (const v of A.took) s += v; return s; }), all = held.reduce((s, v) => s + v, 0);
+  // (shared out by how long the eyes stayed on each, not by how big the lit shapes were)
+  const by = [0, 1, 2, 3].map(q => held[q] > 0.03 ? a[q] + 0.02 : 0), byAll = by.reduce((s, v) => s + v, 0) || 1;
   const quads = [0, 1, 2, 3].map(q => {
     const it = g.items[q], r = quadRect(q), f = feats.get(it.src) || {};
-    return {x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H, share: a[q], cols: (f.cols || []).map(c => ({rgb: c.rgb, w: c.w}))};
+    let pts;
+    if (all > 0.2) {
+      if (maps[q]) pts = by[q] ? gathered(maps[q], Math.max(6, Math.round(MOTES * by[q] / byAll))) : [];
+      else if (a[q] < 0.15) pts = [];
+    }
+    return {x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H, share: a[q], cols: (f.cols || []).map(c => ({rgb: c.rgb, w: c.w})), pts};
   });
   let design = null;
   try { design = withSeed(1234567, () => designFor(tidyProfile(readProfile()), LINK_V)); } catch (err) {}
@@ -957,7 +1193,7 @@ function draw(now) {
     ctx.globalAlpha = 1;
     if (art.drawLearn) art.drawLearn(ctx, W, H, now / 1000);
   } else if (phase === 'show') {
-    // nothing on screen answers the eyes: the four just come up, slowly settle, and go
+    // the four come up, slowly settle, and go; only a soft light on the shape the eyes rest on answers them
     const k = smooth(Math.min(1, age / 350)), drift = Math.min(1, age / GLIMPSE);
     for (let q = 0; q < 4; q++) {
       const p = plan[round].opts[show.layout[q]], r = quadRect(q), g = 3;
@@ -965,6 +1201,7 @@ function draw(now) {
       paint(p, r.x + g, r.y + g, r.w - 2 * g, r.h - 2 * g, 1.07 - 0.05 * drift);
     }
     ctx.globalAlpha = 1;
+    lookFrame(now, 1.07 - 0.05 * drift, 3, k, age > 150);
   } else if (phase === 'fade') {
     world(now, VEIL);
     const k = 1 - smooth(Math.min(1, age / 600));
@@ -973,6 +1210,7 @@ function draw(now) {
       ctx.globalAlpha = k; paint(p, r.x + 3, r.y + 3, r.w - 6, r.h - 6, 1.02);
     }
     ctx.globalAlpha = 1;
+    if (k > 0) lookFrame(now, 1.02, 3, k, false);   // (what light was left fades with them)
     if (art.drawLearn) art.drawLearn(ctx, W, H, now / 1000);
   } else if (phase === 'reveal') {
     // the veil lifts and the creature is left on the page to live its own life
@@ -1313,7 +1551,7 @@ setInterval(() => {
   if (mode === 'gaze' && phase !== 'reveal') { readEyes(now); watchPlace(now); tickCalib(now, dt); }
 }, 20);
 // testing only: the state of things, and the reading a given set of glimpses would give
-window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats, LIVE, leans, pxModel});
+window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats, LIVE, leans, pxModel, LOOK, melt});
 // testing only: a pretend viewer. appeal(item, {tags, f}) says how much a picture draws them; their eyes share each
 // glimpse out by that (sharper with focus), and the run is picked and read exactly as a real one would be.
 // back: how often the pretend eyes come back to a picture; keep: remember what it showed, as a real run does
@@ -1346,6 +1584,35 @@ window.drawnSimReveal = async (appeal, focus = 4, back = 0) => {
   plan = r.plan; glimpses = r.glimpses; round = GLIMPSES;
   startReveal();
   return resultLink();
+};
+// testing only: one photo (by its place in ALL, or a live one's src) with the light resting at (fx, fy) of it for
+// a second and a half, beside the photo without it, on a canvas of its own laid over the page (null clears it)
+// (drag: [dx, dy] in pixels shows the liquid warp too, as if the eyes had been moving that way; melt: its strength)
+window.drawnLook = (which, fx = 0.5, fy = 0.5, wide = 900, cross, drag, meltK = 1) => {
+  const old = document.getElementById('_look'); if (old) old.remove();
+  if (which === null) return null;
+  if (cross !== undefined) { CROSS = cross; LOOK.clear(); }
+  const p = typeof which === 'number' ? ALL[which] : findPhoto(which), A = p && lookMap(p), im = p && (ready.get(p.src) || small.get(p.src));
+  if (!A || !im) return 'not loaded';
+  const c = document.createElement('canvas'), w = wide / 2 - 4, h = w * 9 / 16;
+  c.id = '_look'; c.width = wide; c.height = h; c.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#111';
+  document.body.appendChild(c);
+  const g = c.getContext('2d'), rect = {x: wide / 2 + 4, y: 0, w, h}, box = coverBox(rect.x, rect.y, w, h, A.iw, A.ih);
+  cover(g, im, 0, 0, w, h); cover(g, im, rect.x, rect.y, w, h);
+  A.M.fill(0); A.seed = -1;
+  if (drag) {
+    const was = {x: gazeAt.x, y: gazeAt.y, M: MELT}, px = box.x + fx * box.w, py = box.y + fy * box.h, v = [drag[0] / 0.03, drag[1] / 0.03];
+    MELT = meltK; melt.q = -1;
+    for (let i = 0; i <= 60; i++) {
+      gazeAt.x = px - v[0] * (60 - i) / 60; gazeAt.y = py - v[1] * (60 - i) / 60;
+      cover(g, im, rect.x, rect.y, w, h); liquify(0, im, box, rect, 1 / 60, i / 60, 1, true, g, 1);
+    }
+    melt.q = -1; melt.k = 0; MELT = was.M; gazeAt.x = was.x; gazeAt.y = was.y;
+  }
+  const seed = Math.floor(fy * A.h) * A.w + Math.floor(fx * A.w);
+  for (let i = 0; i < 90; i++) lookDraw(A, seed, 1 / 60, i / 60, box, rect, 0, g);
+  lookDraw(A, seed, 1 / 60, 1.5, box, rect, 1, g);
+  return p.name;
 };
 window.drawnAudio = () => ({state: ac && ac.state, time: ac && ac.currentTime, heard: synth && synth.listen ? synth.listen() : null});
 window.drawnResult = () => ({link: phase === 'reveal' ? resultLink() : null, seed: resultSeed, profile, patch, name: art.name && art.name()});

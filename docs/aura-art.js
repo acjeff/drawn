@@ -364,7 +364,8 @@ function create(opts = {}) {
   // the ones the eyes stayed on, and spiral into the glow. It draws in (a ring of light closing on it, a twist),
   // then breathes out (the ring rippling away, the twist unwinding) and settles a little bigger and a little more
   // like the reading so far: its colours and its kinds of motion lean that way, held back so the end still opens.
-  //   learn({quads: [{x, y, w, h (0..1 of the screen), cols: [{rgb: [0..255 x3], w}], share}], design, amount})
+  //   learn({quads: [{x, y, w, h (0..1 of the screen), cols: [{rgb: [0..255 x3], w}], share, pts?: [{x, y, rgb}]}],
+  //          design, amount})
   const seedNow = () => Object.assign({}, SEED, {bg: bgPage});
   const kOf = gr => 0.12 + 0.5 * sm(clamp(gr, 0, 1));
   function base(t) {   // the look before it blooms, at time t
@@ -386,11 +387,13 @@ function create(opts = {}) {
     const dir = S.learn ? -S.learn.dir : 1, parts = [];
     for (const [qi, q] of (info.quads || []).entries()) {
       const cols = (q.cols && q.cols.length ? q.cols : [{rgb: [236, 232, 224], w: 1}]), tw = cols.reduce((s, c) => s + c.w, 0) || 1;
-      const n = Math.round(8 + 46 * clamp(q.share, 0, 1));
+      // (given pts, the very pixels the eyes lit, where they are on the screen: those lift off instead)
+      const pts = q.pts, n = pts ? pts.length : Math.round(8 + 46 * clamp(q.share, 0, 1));
       for (let i = 0; i < n; i++) {
         let r = Math.random() * tw, c = cols[0]; for (const cc of cols) { r -= cc.w; if (r <= 0) { c = cc; break; } }
-        parts.push({x: q.x + q.w * (0.08 + 0.84 * Math.random()), y: q.y + q.h * (0.08 + 0.84 * Math.random()),
-          rgb: c.rgb.map(v => Math.round(clamp(v * 1.15 + 18, 0, 255))).join(','), delay: Math.random() * 0.28 + qi * 0.03,
+        const p = pts ? pts[i] : {x: q.x + q.w * (0.08 + 0.84 * Math.random()), y: q.y + q.h * (0.08 + 0.84 * Math.random()), rgb: c.rgb};
+        parts.push({x: p.x, y: p.y,
+          rgb: p.rgb.map(v => Math.round(clamp(v * 1.15 + 18, 0, 255))).join(','), delay: Math.random() * 0.28 + qi * 0.03,
           dur: 0.55 + Math.random() * 0.3, swirl: dir * (0.9 + Math.random() * 1.1), size: 0.8 + Math.random() * 1.8,
           bright: 0.35 + 0.65 * clamp(q.share * 1.6, 0, 1), endR: 0.05 + Math.random() * 0.45});
       }

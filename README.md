@@ -4,8 +4,15 @@ An eye-tracked art piece. You look at four pictures at a time for a few rounds; 
 eyes moved, and what they kept returning to, it makes a field of moving light, and a synthesiser sound to match
 that you can play on your computer keyboard. Each result has its own link, so it can be shared and reopened exactly.
 
-Between rounds the light takes in what you just looked at: the pictures break into motes of their own colours,
-more from the ones you stayed on, which spiral into it, and it settles a little more like what it will become.
+While you look, the pictures answer faintly. A soft light gathers on the shape under your eyes (or the pointer):
+it spreads over whatever is like the spot and stops at that shape's edges, so it fills the petal or the cloud or
+the arch rather than a circle. It runs further the longer you stay, and the rest of that picture dims a shade.
+The picture is also faintly liquid there. A slow ripple rings out from the spot, and moving drags the pixels
+along a little, like a thumb through wet paint; they flow back once you stop.
+
+Between rounds the light takes in what you just looked at: the very pixels the light gathered while you were
+looking lift off the pictures, in their own colours and from where they were, and spiral into it. More come from
+the pictures you stayed on longest. Then it settles a little more like what it will become.
 On the last screen, played on the keys, the light moves with the sound itself.
 
 Every run opens on the same four kinds of picture (one calm, one charged, one glowing, one geometric), so everyone's
