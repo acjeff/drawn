@@ -271,7 +271,7 @@ window.WIDE_PHOTOS = [  {key: "sky", name: "night clouds", src: "https://thumb.w
   {key: "light", name: "rainbow tunnel", src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5a/London_King%27s_Cross_rainbow_light_tunnel_-_2023-06-25.jpg/1280px-London_King%27s_Cross_rainbow_light_tunnel_-_2023-06-25.jpg",
    page: "https://commons.wikimedia.org/wiki/File:London_King%27s_Cross_rainbow_light_tunnel_-_2023-06-25.jpg", by: "The wub", license: "CC BY-SA 4.0", tags: [.4,.4,.9,.6,.2,1], meta: [.6,.5,.2,0]},
   {key: "light", name: "swirl", src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b0/A_Light_painting_round_left_move.jpg/1280px-A_Light_painting_round_left_move.jpg",
-   page: "https://commons.wikimedia.org/wiki/File:A_Light_painting_round_left_move.jpg", by: "Sérgio Valle Duarte .mw-parser-output .messagebox{margin:4px 0;width:auto;border-collap...", license: "CC BY 3.0", tags: [.1,.7,.6,1,.3,.2], meta: [.3,.2,.9,0]},
+   page: "https://commons.wikimedia.org/wiki/File:A_Light_painting_round_left_move.jpg", by: "Sérgio Valle Duarte", license: "CC BY 3.0", tags: [.1,.7,.6,1,.3,.2], meta: [.3,.2,.9,0]},
   {key: "light", name: "night towers", src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/22/New_York_City_at_night_HDR.jpg/1280px-New_York_City_at_night_HDR.jpg",
    page: "https://commons.wikimedia.org/wiki/File:New_York_City_at_night_HDR.jpg", by: "Paulo Barcellos Jr.", license: "CC BY-SA 2.0", tags: [.4,.4,.6,.1,.8,.9], meta: [1,1,0,0]},
   {key: "land", name: "tunnel path", src: "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/02/D%C3%BClmen%2C_Bahnunterf%C3%BChrung_--_2021_--_8906-8.jpg/1280px-D%C3%BClmen%2C_Bahnunterf%C3%BChrung_--_2021_--_8906-8.jpg",

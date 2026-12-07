@@ -248,9 +248,9 @@ window.PHOTOS = {
                   },
                   {
                       "name":  "bicycle",
-                      "src":  "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Parked_bicycle_with_graffitied_building_facade_and_doors_in_Amsterdam.jpg/1280px-Parked_bicycle_with_graffitied_building_facade_and_doors_in_Amsterdam.jpg",
-                      "page":  "https://commons.wikimedia.org/wiki/File:Parked_bicycle_with_graffitied_building_facade_and_doors_in_Amsterdam.jpg",
-                      "by":  "Basile Morin",
+                      "src":  "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5d/Bicycle_parked_at_the_Lower_Agoda_Fort.jpg/1280px-Bicycle_parked_at_the_Lower_Agoda_Fort.jpg",
+                      "page":  "https://commons.wikimedia.org/wiki/File:Bicycle_parked_at_the_Lower_Agoda_Fort.jpg",
+                      "by":  "iMahesh",
                       "license":  "CC BY-SA 4.0"
                   },
                   {
