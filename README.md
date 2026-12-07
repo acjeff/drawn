@@ -59,8 +59,15 @@ No camera, or rather not? "Use the mouse instead" runs the same thing on the poi
 
 The camera is used only in your browser to follow your eyes (with [WebGazer](https://webgazer.cs.brown.edu/));
 nothing is recorded or sent anywhere. A result link holds everything needed to remake it, after the `#`. The photos
-are named in the link by their Commons page numbers; opening the link asks Commons for their names and credits
-again. Links from before, when the page had its own photos, still open with their credits.
+are named in the link by their Commons page numbers, the ones that counted most first, each with how much it counted;
+opening the link asks Commons for their names and credits again. Links from before, when the page had its own photos,
+still open with their credits.
+
+"photos" on the last screen shows the photographs the result was made from: the ones the eyes stayed with, most
+first, each with its part of all the looking (later rounds count for more, as they do in the reading, and a close-up
+counts for the photo it was cut from), then the rest of what was shown, smaller. Each links to its page on Commons,
+with its author and licence. A link brings these parts with it, so whoever opens it sees the same; links made before
+show the photos without them.
 
 ## Playing the sound
 
@@ -97,4 +104,4 @@ The site is the `docs/` folder (GitHub Pages publishes it as it is; there is no 
 
 The photographs are all from Wikimedia Commons, found and loaded from there during each run. Only photos under a
 licence that asks for no more than credit are taken (CC BY, CC BY-SA, CC0 or public domain), and each one's author
-and licence are shown under "photos" on the last screen.
+and licence are shown with it under "photos" on the last screen.

@@ -868,13 +868,29 @@ function shownPhotos() {
   for (const r of plan) if (r) for (const o of r.opts) if (!o.abstract && !seen.has(o.src)) { const q = findPhoto(o.src); if (q) seen.set(o.src, q); }
   return [...seen.values()];
 }
+// How much each photo shaped the result: its part of all the looking the reading was made from (later glimpses
+// counting for more, as they do in the reading; a close-up counts for the photo it was cut from). The plain pictures'
+// part comes back too. A result opened from a link brings these with it (in its photo list); links made before had
+// none, so their photos come back in the order they were shown, with no parts.
+function shaped() {
+  if (sharedPhotos) {
+    const known = sharedPhotos.some(p => p.w !== undefined);
+    return {photos: sharedPhotos.map(p => ({p, w: known ? p.w || 0 : null})), plain: known ? Math.max(0, 1 - sharedPhotos.reduce((s, p) => s + (p.w || 0), 0)) : null};
+  }
+  const by = new Map(); let total = 0, plain = 0;
+  for (const {it, a, w} of attended()) { total += a * w; if (it.abstract) plain += a * w; else by.set(it.src, (by.get(it.src) || 0) + a * w); }
+  const photos = shownPhotos().map(p => ({p, w: total ? (by.get(p.src) || 0) / total : 0}));
+  photos.sort((x, y) => y.w - x.w);
+  return {photos, plain: total ? plain / total : 0};
+}
 function resultLink() {
   const p = profile;
   const parts = ['v=' + resultV, 'seed=' + resultSeed.toString(36),
     'p=' + PK.map(k => k + Math.round(p[k] * 100)).join('.'),
     'c=' + p.palette.map(c => [c.h, Math.round(c.s * 100), Math.round(c.l * 100), Math.round(c.w * 100)].join('.')).join('~'),
-    // (a live photo by its Commons page number, after a _)
-    'ph=' + shownPhotos().filter(q => q.live).map(q => '_' + q.live.toString(36)).join('.')];
+    // (a live photo by its Commons page number, after a _, the ones that counted most first, each with how much it
+    // counted after a ~, in whole percent, when that is at least 1)
+    'ph=' + shaped().photos.filter(x => x.p.live).map(({p, w}) => '_' + p.live.toString(36) + (w >= 0.005 ? '~' + Math.round(w * 100) : '')).join('.')];
   return location.origin + location.pathname + '#' + parts.join('&');
 }
 function readLink(hash) {
@@ -889,8 +905,13 @@ function readLink(hash) {
   p.hue = p.palette.length ? p.palette[0].h : null;
   // (photos only by number for now: their names and credits are asked of Commons once the result is open. A number
   // after a _ is a Commons page; one without is a place in the page's old list of photos, in links made before)
-  const ids = [...new Set((q.ph || '').split('.').filter(Boolean).map(s => s[0] === '_' ? parseInt(s.slice(1), 36) : OLD_PHOTOS[parseInt(s, 36)]))];
-  const photos = ids.filter(id => id > 0).map(id => ({live: id, name: 'Wikimedia Commons photo ' + id, page: 'https://commons.wikimedia.org/?curid=' + id, by: '', license: ''}));
+  // (and, in links made since, how much each counted, after a ~)
+  const ws = new Map();
+  for (const s of (q.ph || '').split('.').filter(Boolean)) {
+    const [n, w] = s.split('~'), id = n[0] === '_' ? parseInt(n.slice(1), 36) : OLD_PHOTOS[parseInt(n, 36)];
+    if (id > 0 && !ws.has(id)) ws.set(id, w !== undefined && isFinite(+w) ? clamp(+w / 100, 0, 1) : undefined);
+  }
+  const photos = [...ws].map(([id, w]) => ({live: id, w, name: 'Wikimedia Commons photo ' + id, page: 'https://commons.wikimedia.org/?curid=' + id, by: '', license: ''}));
   return {p, seed: parseInt(q.seed || '0', 36) >>> 0, photos, ver};
 }
 // opened from a link: straight to that result, no camera, no rounds
@@ -1112,45 +1133,90 @@ function drawTouches(now) {
 }
 
 // ---------- credits ----------
-// A quiet "photos" link beside the buttons; it opens a small list of the photographs this run showed, each with its
-// author and licence, linked to its page on Wikimedia Commons.
+// A quiet "photos" link beside the buttons; it opens the photographs this result was made from (see showCredits).
 {
   const st = document.createElement('style');
   st.textContent = `#reveal button.quietlink{border:0;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;color:var(--quiet);font-size:11px;letter-spacing:.08em;padding:0 8px;text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:4px}
 #reveal button.quietlink:hover{background:none;color:var(--ink)}
-#credits{left:max(16px,env(safe-area-inset-left,0px));bottom:76px;width:min(360px,calc(100% - 32px));max-height:min(46vh,420px);overflow:auto;display:none;padding:14px 18px;font:12px/1.5 Manrope,system-ui,sans-serif;color:var(--quiet);z-index:3}
+#credits{left:max(16px,env(safe-area-inset-left,0px));bottom:76px;width:min(760px,calc(100% - 32px));max-height:calc(100% - 100px);overflow:auto;display:none;padding:16px 18px 18px;font:12px/1.5 Manrope,system-ui,sans-serif;color:var(--quiet);z-index:3;-webkit-user-select:text;user-select:text}
 #credits.on{display:block}
-#credits p{margin:0 0 8px;color:var(--ink);font-size:12px}
-#credits ol{margin:0;padding:0;list-style:none}
-#credits li{margin:0 0 4px}
-#credits a{color:inherit;text-decoration-color:var(--edge);text-underline-offset:3px}
-#credits a:hover{color:var(--ink)}`;
+#credits .head{display:flex;align-items:baseline;gap:12px;margin:0 0 2px}
+#credits h2{margin:0;color:var(--ink);font-size:13px;font-weight:500;flex:1}
+#credits .head button{min-height:32px;padding:0 12px;font-size:11px}
+#credits .how{margin:0 0 14px}
+#credits h3{margin:18px 0 8px;font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:lowercase;color:var(--quiet)}
+#credits ol{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 12px;grid-auto-flow:dense;align-items:start}
+#credits ol.also{grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
+#credits li{min-width:0}
+#credits li.top{grid-column:span 2}
+#credits .pic{display:block;position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:rgba(239,236,230,.06)}
+#credits li.top .pic{aspect-ratio:2/1.3}
+#credits .pic img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s}
+#credits .pic:hover img{transform:scale(1.04)}
+#credits ol.also .pic{opacity:.62}
+#credits ol.also .pic:hover{opacity:1}
+#credits .pct{position:absolute;left:8px;top:8px;padding:1px 7px;border-radius:999px;background:rgba(9,9,12,.72);color:var(--ink);font-size:11px;font-variant-numeric:tabular-nums}
+#credits .bar{height:2px;margin:6px 0 5px;background:var(--edge);border-radius:2px;overflow:hidden}
+#credits .bar i{display:block;height:100%;background:var(--warm)}
+#credits .cap{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#credits .cap.name{color:var(--ink)}
+#credits ol.also .cap{font-size:11px}
+#credits a{color:inherit;text-decoration:none}
+#credits a.cap:hover{text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+#credits .plain{margin:14px 0 0}`;
   document.head.appendChild(st);
   const btn = document.createElement('button');
   btn.type = 'button'; btn.id = 'creditsBtn'; btn.className = 'quietlink'; btn.textContent = 'photos';
   btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'credits');
   el('again').after(btn);
   const box = document.createElement('div');
-  box.className = 'panel'; box.id = 'credits'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'Photo credits');
+  box.className = 'panel'; box.id = 'credits'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'The photographs behind this result');
   el('reveal').before(box);
   btn.addEventListener('click', () => showCredits(!box.classList.contains('on')));
   addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('on')) { showCredits(false); btn.focus(); } });
 }
+// The photos behind a result: the ones the eyes stayed with, most first, each with its part of the looking (the
+// first one large), then the rest of what was shown, smaller. Every one with its author and licence, linked to its
+// page on Wikimedia Commons.
 function showCredits(on) {
   const box = el('credits'), btn = el('creditsBtn');
   if (!box) return;
   if (on) {
-    const seen = new Map(shownPhotos().map(p => [p.src || 'live:' + p.live, p]));
+    const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+    const {photos, plain} = shaped(), known = photos.some(x => x.w !== null);
+    // (counted in whole percent, as a link keeps them, so a run and its link split the same way)
+    const counts = x => Math.round(x.w * 100) >= 2;
+    const main = known ? photos.filter(counts) : photos, also = known ? photos.filter(x => !counts(x)) : [];
+    const most = main.length ? main[0].w || 0 : 0;
+    // (small, but the first: Commons' 330px thumbnail, which a run's own photos already have)
+    const small = p => p.thumb || (p.src ? p.src.replace('/1280px-', '/330px-') : '');
+    const card = ({p, w}, big, withPart) => {
+      const li = make('li', big ? 'top' : ''), url = big ? p.src : small(p);
+      li.title = p.name;
+      const pic = make('a', 'pic'); pic.href = p.page || '#'; pic.target = '_blank'; pic.rel = 'noopener'; pic.tabIndex = -1; pic.setAttribute('aria-hidden', 'true');
+      if (url) { const img = make('img'); img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; pic.appendChild(img); }
+      if (withPart) pic.appendChild(make('span', 'pct', Math.max(1, Math.round(w * 100)) + '%'));
+      li.appendChild(pic);
+      if (withPart) { const bar = make('div', 'bar'), i = make('i'); i.style.width = (100 * w / (most || 1)).toFixed(1) + '%'; bar.appendChild(i); li.appendChild(bar); }
+      const name = make('a', 'cap name', p.name); name.href = p.page || '#'; name.target = '_blank'; name.rel = 'noopener';
+      li.append(name, make('span', 'cap', [p.by || (sharedPhotos ? '…' : 'unknown'), p.license].filter(Boolean).join(' · ')));
+      return li;
+    };
     box.replaceChildren();
-    const head = document.createElement('p'); head.textContent = 'Photographs from Wikimedia Commons'; box.appendChild(head);
-    const ol = document.createElement('ol');
-    for (const p of seen.values()) {
-      const li = document.createElement('li'), a = document.createElement('a');
-      a.href = p.page || '#'; a.target = '_blank'; a.rel = 'noopener'; a.textContent = p.name;
-      li.append(a, ' · ' + (p.by || 'unknown') + ', ' + (p.license || ''));
-      ol.appendChild(li);
+    const head = make('div', 'head'), close = make('button', '', 'close');
+    close.type = 'button'; close.addEventListener('click', () => { showCredits(false); btn.focus(); });
+    head.append(make('h2', '', 'The photographs behind ' + resultNumber()), close);
+    box.appendChild(head);
+    const whose = sharedPhotos ? 'The eyes that made this' : 'Your eyes';
+    box.appendChild(make('p', 'how', !known ? 'The photographs this result was made from, from Wikimedia Commons. (Its link is older than the page keeping how much each one counted.)'
+      : main.length ? whose + ' stayed with these, most first. Each one’s part is how much of the looking went to it, later rounds counting for more; the reading of colour, light and mood was made from that.'
+      : 'The eyes didn’t settle on any of these for long enough to count. From Wikimedia Commons.'));
+    if (main.length) { const ol = make('ol'); main.forEach((x, i) => ol.appendChild(card(x, known && i === 0, known))); box.appendChild(ol); }
+    if (known && Math.round(plain * 100) >= 2) box.appendChild(make('p', 'plain', 'The other ' + Math.round(plain * 100) + '% went to the plain shapes and colours the page draws itself when Commons is short of photos.'));
+    if (also.length) {
+      box.appendChild(make('h3', '', main.length ? 'also shown, barely looked at' : 'shown'));
+      const ol = make('ol', 'also'); also.forEach(x => ol.appendChild(card(x, false, false))); box.appendChild(ol);
     }
-    box.appendChild(ol);
   }
   box.classList.toggle('on', on);
   btn.setAttribute('aria-expanded', String(on));
