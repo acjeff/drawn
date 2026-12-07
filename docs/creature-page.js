@@ -4,54 +4,53 @@
 {
 const WEBGAZER_URL = 'https://cdn.jsdelivr.net/npm/webgazer@3.5.3/dist/webgazer.js';
 const FACE_MESH_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619';
-// the world's photos, plus the extra ones (more-photos.js) where the page loads them
-const PHOTOS = Object.fromEntries(Object.entries(window.PHOTOS).map(([k, v]) => [k, v.concat((window.MORE_PHOTOS || {})[k] || [])]));
-// Nine glimpses of four pictures: photographs of skies, lands, light, living things and made things, with plain
-// colours, shapes, dots and lines among them. Nothing is chosen. Each glimpse lasts the same time whatever the eyes
-// do, and all that is kept is how they moved. The first glimpse is as varied as possible; after that each one is
+// Nine glimpses of four pictures: photographs of skies, lands, light, living things and made things. Nothing is
+// chosen. Each glimpse lasts the same time whatever the eyes do, and all that is kept is how they moved. The first
+// glimpse asks the same question of everyone (one calm, one charged, one glowing, one geometric); after that each is
 // picked from the way the eyes have leant so far, a little further down that way, so the run narrows into one
 // feeling and then refines it, instead of mixing everything together. The piece is read from all of it at the end.
 const GLIMPSES = 9, GLIMPSE = 3600, DEAD = 0.07;
 const KIND = {sky: 'Pl', land: 'Pl', light: 'Pl', life: 'Al', thing: 'Mk', colour: 'Ab', shape: 'Ab', eyes: 'Ab', line: 'Ab'};
-const pool = key => (PHOTOS[key] || CreatureArt.CHOICES[key].map(name => ({name, abstract: true, src: 'choice:' + key + ':' + name})))
-  .map(p => Object.assign({key}, p));
-// photos added later (extra-photos.js) go on the end, so every older picture keeps its number (links use them)
-const ALL = ['sky', 'land', 'light', 'life', 'thing', 'colour', 'shape', 'eyes', 'line'].flatMap(pool)
-  .concat((window.EXTRA_PHOTOS || []).map(p => Object.assign({}, p)))
-  .concat((window.WIDE_PHOTOS || []).map(p => Object.assign({}, p)));
-// Live photos, found on Commons during the run (live-photos.js) and kept for as long as the page is open. They are
-// never in ALL, so ALL's numbering stays fixed; a link names them by their Commons page number instead.
+// The page has no photos of its own: every photo is found on Wikimedia Commons as the run goes (live-photos.js),
+// the opening four by words alone and the rest by the way the eyes lean, and kept for as long as the page is open.
+// A link names them by their Commons page number. The only pictures the page has itself are the plain ones it draws
+// (colours, shapes, dots, lines): they stand in when Commons can't be reached.
+const ALL = ['colour', 'shape', 'eyes', 'line'].flatMap(key => CreatureArt.CHOICES[key].map(name => ({key, name, abstract: true, src: 'choice:' + key + ':' + name})));
 const LIVE = [], liveBy = new Map();   // src -> live photo
 const findPhoto = src => liveBy.get(src) || ALL.find(q => q.src === src);
-const knownTitles = new Set(ALL.filter(p => p.page).map(p => { try { return decodeURIComponent(p.page.split('/wiki/')[1] || '').replace(/_/g, ' '); } catch (err) { return ''; } }));
-// zoom, night, motion, alive (photo-meta.js); null for the plain tiles, which have no say
+const knownTitles = new Set();          // (the Commons titles already found, so a search doesn't bring them twice)
+// Links made when the page still had its own photos name them by their place in its list. These are those photos'
+// Commons page numbers, in that order (blank where the list had a plain picture), so the credits of an old link can
+// still be asked of Commons.
+const OLD_PHOTOS = ('wfgww.11qp5n.qgcb.fjtas.197vth.26zdec.aipv.12e0h1.35wi2z.oyfc.nt6t2.25wemp.elaac.286pgy.1n21us.2x94sd.2c2goo.n5fq.ohzad.2d6h.' +
+  '25wema.2d3xi.swy39.204li4.1i8en0.qlq38.owyxq.130d3.1tkie5.1gls4.wz30t.v93u.1t6o2j.6ti3y.63a1s.hycjv.9i58l.ntv7l.o5n38.2krrgq.1cxph9.nj3ig.' +
+  '1but9n.21kuc.aamce.3d410.1ior7g.25pjb.1zscg3.1uzih9.1h7yz.1xmb3e.1xlueh.3m1jh.1i41mi.33v5z1.rrsjo.5t0fp.2go0vo.2jh2c9.106la1.1jhudl.301cvx.' +
+  'xutq3.6uymq.2iasxo.2z33pk.2hcwo9.2enykv.cc4d.38vj1b..........................39x7tr.20sjwz.7j89p.122urc.231vh3.14ik3g.d4j2y.scm0f.gzcxy.' +
+  '2mtw0c.av4mt.ysmce.1u0unx.2exsk1.155er3.1f4a36.36k5gn.3oj99.13xarz.2zqvtu.259wr8.27nmx.3xj6u.18v2u7.3fucs.25qin.192pb.1du783.bfv8p.1w05hd.' +
+  '1bn479.hsr7i.hs78r.lh262.1i7kxx.1vczvu.2owr3d.ypuh0.v076z.2gi07.55x1j.k8ulw.kt266.edw0i.jlvnl.rb3qa.10g2pj.1qhle.27kand.1xjdh.290ad.qzdch.' +
+  '7k50k.6egnb.2mfj.18rlgg.9lm1.r8wzy.p5y8j.25j506.9ghy.fv9lk.9cywn.3a3aei.2l2zju.2cuxu4.2kkr49.yr7o5.33v5z1.b3p4m.13mp03.2xjrgz.n5oi2.pgbf0.' +
+  '1b9kwm.1kj011.2zoey9.1rf5qu.eo009.1njqvq.2zqst6.1fe4ko.25rwa9.vm6iz.n2j6k.1ln25.1xjet7.21ea6.5apm7.ntwrm.4ekzc.2blsg.1ng3tu.vzqwd.2doh2n.' +
+  'dyyss.oeojc.scle7.2ptgx3.t7n0p.da7ws.v4pxt.2lo46w.5ndqk.qqznz.ne6y2.3cu8no.1laeuk.2fqhx5.fj41u.203bg2.2y9gjm.kkw71.cvrm.585bb.2t5nx5.ag2q9.' +
+  '3jfpf.3ny7v.gklr.4dtp.rpbxg.vbuif.otyvt.hwzx.d5tr7.3qm8n.g9bq2.la1kw.idweu.1sgdpv.1sgdpy.2ga8k7.13gdp1.2v15ue.weioi.2pzc9a.i0yhx.bggbo.' +
+  '1joeel.224gk2.13hp14.p37ur.omm06.cdr1o.1vi3ks.795mn.1sztf.4537.12i178.s1fqp.b9fzt.13vfzn.ctzqs.glhv9.1j9sa7.2ppsl0.2xlic2.2ah472.20c94i.' +
+  'pxq3k.32n26p.oyp0z.1dpe6.2u2hxm.uap02.ywjj3.25coxk.18dzn1.1x8rfv.24zvuj.hky5a.wnnlb.2nw8l3.5exdd.2ez24.1wepgb.ll49l.x1k7.vg4ki.w1zc4.as4km.' +
+  '2ygo7d.1c9h6m.18x5vb.27lug6.uy6e2.onkj.1uxdzc.by2rj').split('.').map(s => s ? parseInt(s, 36) : 0);
+// zoom, night, motion, alive; null for the plain tiles, which have no say
 const META_K = ['zoom', 'night', 'motion', 'alive'];
-const metaOf = p => p.abstract ? null : p.meta || (window.PHOTO_META || {})[p.name] || null;
+const metaOf = p => p.abstract ? null : p.meta || null;
 
 // ---------- what each picture feels like ----------
-// Hand-tagged, 0..1: calm, charged, glowing, flowing, clustered, geometric. Together with what the pixels say
-// (light, colourful, warm, busy, and their colour) this is the picture's vibe.
+// 0..1: calm, charged, glowing, flowing, clustered, geometric (a photo's from its words and pixels; the plain
+// tiles' by hand). Together with what the pixels say (light, colourful, warm, busy, and their colour) this is the
+// picture's vibe.
 const MOODS = ['Cm', 'Ch', 'Gl', 'Fl', 'Cl', 'Ge'];
-const TAGS = {
-  sunset: [.6, .3, .9, .3, .2, .1], 'milky way': [.8, .1, .6, .4, .7, .1], aurora: [.6, .3, .7, 1, .1, 0], lightning: [0, 1, .6, .2, .1, .2],
-  fog: [1, 0, .2, .6, 0, 0], rainbow: [.6, .2, .5, .4, 0, .6], clouds: [.8, .1, .3, .5, .5, 0],
-  ocean: [.7, .3, .1, .9, 0, 0], dunes: [.9, 0, .3, .6, 0, .2], mountains: [.6, .3, .1, .1, .2, .5], glacier: [.8, .1, .2, .3, .1, .6],
-  meadow: [.8, 0, .3, .3, .8, 0], volcano: [0, 1, .8, .4, .1, .2], canyon: [.6, .2, .4, .2, .1, .7], waterfall: [.3, .6, .1, 1, .1, .1], iceberg: [.9, 0, .2, .2, 0, .6],
-  fox: [.3, .6, .4, .2, .1, .1], whale: [1, 0, .1, .8, 0, 0], owl: [.8, .1, .2, .1, .3, .4], butterfly: [.5, .4, .3, .4, .5, .7],
-  jellyfish: [.7, .1, .8, 1, .1, .3], wolf: [.3, .6, .2, .2, .3, .1], hummingbird: [.1, .9, .3, .5, .2, .1], octopus: [.4, .4, .2, .8, .6, 0],
-  elephant: [.9, 0, .1, .2, .3, .1], tiger: [.2, .8, .4, .2, .1, .4], deer: [.8, .2, .3, .2, .2, .2], kingfisher: [.2, .8, .4, .3, .1, .2], turtle: [1, 0, .2, .4, .1, .6],
-  'sailing ship': [.6, .2, .2, .6, .1, .5], lighthouse: [.5, .3, .9, .1, 0, .6], observatory: [.8, 0, .4, 0, .2, .9], lanterns: [.5, .2, 1, .1, .9, .4],
-  teapot: [.9, 0, .1, .1, 0, .6], bicycle: [.5, .3, .1, .1, .1, .9], typewriter: [.4, .5, 0, 0, .6, 1], 'paper umbrella': [.5, .2, .3, .2, .4, 1],
-  candlelight: [.9, 0, 1, .2, 0, .1], moonlight: [1, 0, .7, .2, 0, .2], neon: [0, 1, 1, .2, .3, .6], sunbeams: [.7, .2, .9, .4, .1, .4],
-  firelight: [.3, .7, 1, .5, .2, 0], sunrise: [.8, .1, .9, .3, 0, .2]
-};
 const TILE_TAGS = {
   shape: {spiky: [0, 1, 0, 0, .2, .4], lumpy: [.6, .1, 0, .2, .6, 0], wobbly: [.3, .5, 0, .8, .2, 0], boxy: [.7, 0, 0, 0, 0, 1], tall: [.6, .1, 0, .3, 0, .6], wide: [.8, 0, 0, .3, 0, .5]},
   eyes: {one: [.7, 0, .4, 0, 0, .8], three: [.3, .3, .2, 0, .9, .6], stalks: [.3, .5, .1, .3, .5, .2], googly: [.1, .8, 0, .2, .4, .2]},
   line: {noodle: [.5, .3, 0, 1, 0, 0], zigzag: [0, 1, .2, .2, 0, .6], straight: [.8, 0, 0, .2, 0, 1], spring: [.1, .9, 0, .6, .3, .4]}
 };
 function tagsOf(p) {
-  if (!p.abstract) return p.tags || TAGS[p.name] || [.5, .3, .3, .3, .2, .3];
+  if (!p.abstract) return p.tags || [.5, .3, .3, .3, .2, .3];
   if (p.key === 'colour') { const c = CreatureArt.hsl(CreatureArt.COLOUR[p.name].fill); return [c.l > .65 ? .7 : .4, c.s > .6 && (c.h < 70 || c.h > 300) ? .5 : .2, .3, .1, 0, .3]; }
   return (TILE_TAGS[p.key] || {})[p.name] || [.5, .3, .2, .2, .2, .3];
 }
@@ -116,19 +115,17 @@ function load(photo) {   // the full-size picture
   return loadUrl(photo.src).then(im => { if (im) ready.set(photo.src, im); return im; });
 }
 const shown = new Set();
-function makePlan() {
+// a new run: and the opening four looked for straight away (search: false for a result opened from a link)
+function makePlan(search = true) {
   plan = []; shown.clear(); cropsMade.clear();
-  for (const p of ALL) {
-    if (p.abstract) feats.set(p.src, tileFeat(p));
-    else if (!small.has(p.src)) loadUrl(thumbUrl(p.src)).then(im => { if (im) { small.set(p.src, im); if (!feats.has(p.src)) feats.set(p.src, measure(im)); } });
-  }
+  for (const p of ALL) feats.set(p.src, tileFeat(p));
+  if (search) findOpening();
 }
-const PHOTO_N = new Set(ALL.filter(p => !p.abstract).map(p => p.src)).size;   // (a photo listed twice loads once)
-// the glimpse for this round, picked once enough pictures have been measured (or after a short wait regardless);
-// its pictures start coming at full size straight away
-// (and, a little while, for the live photos being looked for to arrive)
+// the glimpse for this round, picked once its photos are here (the opening four's searches, or the live photos
+// being looked for during the glimpse before), or after a wait regardless; its pictures start coming at full size
+// straight away
 function ensureGlimpse(r, waited) {
-  if (!plan[r] && (small.size >= Math.min(PHOTO_N, 60) || waited > 4000) && (!steering || waited > 2600)) {
+  if (!plan[r] && (r === 0 ? openingReady() || waited > 9000 : !steering || waited > 2600)) {
     plan[r] = pickGlimpse(r);
     plan[r].opts.forEach(p => { if (!p.abstract) load(p); });
   }
@@ -187,10 +184,10 @@ function heading(runnerUp) {
   for (const {it, a, w} of A) { const v = vibe(it); for (let i = 0; i < n; i++) { att[i] += v[i] * a * w; off[i] += v[i] * 0.25 * w; } aw += a * w; ow += 0.25 * w; }
   return att.map((x, i) => x / aw + PUSH * (x / aw - off[i] / ow));
 }
-// One glimpse of four. The first is as varied as it can be. After that most of the four are close to where the eyes
-// are heading but different from each other (so the eyes have something to choose between, and the feeling gets
-// sharper), and one is a foil from somewhere else, so an early glance can't lock the whole run in. The foil goes
-// in the last third, and plain tiles give way to photographs as it narrows.
+// One glimpse of four. The first asks the same question every time (below). After that most of the four are close
+// to where the eyes are heading but different from each other (so the eyes have something to choose between, and
+// the feeling gets sharper), and one is a foil from somewhere else, so an early glance can't lock the whole run in.
+// The foil goes in the last third.
 // From the fifth glimpse on, the pictures the eyes liked best can come back as close-ups of one part of them, so a
 // feeling with only a handful of pictures can still be gone into further rather than diluted.
 const cropsMade = new Map();
@@ -228,35 +225,43 @@ function remember(ps) {
 }
 // 1 for a photo shown a moment ago, fading to 0 over the days
 const staleness = p => { if (p.abstract) return 0; const t = recentMap()[p.src]; return t ? Math.max(0, 1 - (Date.now() - t) / (RECENT_DAYS * 864e5)) : 0; };
-// (each mood measured against how common it is among all the photos, since most photos are a little calm, say,
-// and few are very geometric)
-let moodNorm = null;
-function opening(cands) {
-  if (!moodNorm) {
-    const ph = ALL.filter(p => !p.abstract).map(tagsOf);
-    moodNorm = MOODS.map((_, k) => { const xs = ph.map(t => t[k]), m = xs.reduce((a, b) => a + b, 0) / xs.length; return [m, Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / xs.length) || 1]; });
-  }
-  const z = (t, k) => (t[k] - moodNorm[k][0]) / moodNorm[k][1];
-  // (only the hand-tagged photos: the first question has to be asked the same way every time)
-  const photos = cands.filter(p => !p.abstract && !p.live), pool = photos.length >= 12 ? photos : cands.filter(p => !p.live), picked = [];
+// The opening four are found by words alone: one search per kind on that kind's own words (fog, mist, reflection…;
+// lightning, surf…; aurora, glow…; symmetry, staircase…), started as the page opens so they are usually here before
+// the eyes are ready. Of what comes back, each kind takes one of the photos whose own words (title and categories)
+// say that kind most purely, so the first question is asked the same way every time, with photos nobody picked.
+let openingJob = null;   // {kinds: kind -> the photos its search found, left: searches still going, done}
+function findOpening() {
+  const job = openingJob = {kinds: new Map(OPENING.map(k => [k, []])), left: window.LivePhotos ? OPENING.length : 0};
+  job.done = Promise.all(window.LivePhotos ? OPENING.map(k => {
+    const words = shuffle(window.LivePhotos.LEANS[MOODS[k]].slice()).slice(0, 4);
+    return window.LivePhotos.search(words, knownTitles).then(cs => Promise.all(cs.map(c => addLive(c).then(p => { if (p) job.kinds.get(k).push(p); }))))
+      .catch(() => {}).then(() => { job.left--; });
+  }) : []);
+}
+// ready once each kind has a few to choose from, or every search has come back
+const openingReady = () => !openingJob || !openingJob.left || [...openingJob.kinds.values()].every(ps => ps.length >= 3);
+function opening() {
+  const picked = [], others = k => OPENING.filter(j => j !== k);
   for (const k of shuffle(OPENING.slice())) {
-    const fit = p => { const t = tagsOf(p); return z(t, k) - 0.6 * Math.max(...OPENING.filter(j => j !== k).map(j => z(t, j))); };
-    const best = pool.filter(p => !picked.some(o => o.src === p.src)).map(p => [p, fit(p) - 2.5 * staleness(p)]).sort((a, b) => b[1] - a[1]).slice(0, 7);
-    if (!best.length) return null;
+    const mine = openingJob ? openingJob.kinds.get(k) : [];
+    // (how purely its words say this kind: this mood, less the strongest of the other three; found by this kind's
+    // own search counts for something too)
+    const fit = p => (mine.includes(p) ? 0.3 : 0) + (p.wordMoods ? p.wordConf * (p.wordMoods[k] - 0.6 * Math.max(...others(k).map(j => p.wordMoods[j]))) : 0) - 2.5 * staleness(p);
+    let best = LIVE.filter(p => !shown.has(p.src) && !picked.includes(p) && (p.wordMoods || mine.includes(p))).map(p => [p, fit(p)]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    // (nothing from Commons: the plain picture that is most this kind)
+    if (!best.length) best = ALL.filter(p => !picked.includes(p)).map(p => { const t = tagsOf(p); return [p, t[k] - 0.6 * Math.max(...others(k).map(j => t[j]))]; }).sort((a, b) => b[1] - a[1]).slice(0, 3);
     picked.push(best[Math.floor(Math.random() * best.length)][0]);
   }
   return picked;
 }
 function pickGlimpse(r) {
-  const left = ALL.concat(LIVE).filter(p => !shown.has(p.src)), have = left.filter(p => p.abstract || feats.has(p.src));
-  const cands = (have.filter(p => !p.abstract).length >= 6 ? have : left).concat(r >= 4 ? closeUps() : []);
-  if (r === 0) {
-    const o = opening(cands);
-    if (o) { o.forEach(p => shown.add(p.src)); return {opts: shuffle(o)}; }
-  }
-  const T = r > 0 ? heading() : null, fx = FIX_K(habitSoFar(fixation)), focus = clamp(r / (GLIMPSES - 1) * (0.7 + 0.6 * fx), 0, 1);
+  if (r === 0) { const o = opening(); o.forEach(p => shown.add(p.src)); return {opts: shuffle(o)}; }
+  // live photos only; the plain pictures fill in only when Commons has brought too few (and may come again then)
+  const live = LIVE.filter(p => !shown.has(p.src) && feats.has(p.src)), short = live.length < 6, fresh = ALL.filter(p => !shown.has(p.src));
+  const cands = live.concat(r >= 4 ? closeUps() : [], short ? (fresh.length >= 4 ? fresh : ALL) : []);
+  const T = heading(), fx = FIX_K(habitSoFar(fixation)), focus = clamp(r / (GLIMPSES - 1) * (0.7 + 0.6 * fx), 0, 1);
   const T2 = T && r >= 2 && fx < 0.45 ? heading(true) : null;
-  const nNear = !T ? 0 : Math.min(4, (r < 3 ? 2 : r < 6 ? 3 : 4) + (fx > 0.65 && r < 3 ? 1 : 0)), maxPlain = r >= 6 ? 1 : 2;
+  const nNear = !T ? 0 : Math.min(4, (r < 3 ? 2 : r < 6 ? 3 : 4) + (fx > 0.65 && r < 3 ? 1 : 0)), maxPlain = short ? 4 : 0;
   const spreadK = 0.45 * (1.4 - 0.8 * fx);
   const picked = [], pv = [];
   for (let i = 0; i < 4; i++) {
@@ -266,8 +271,8 @@ function pickGlimpse(r) {
       if (picked.includes(p) || (p.abstract && picked.filter(o => o.abstract).length >= maxPlain)) continue;
       if (p.crop && (!near || picked.some(o => o.src === p.src) || picked.filter(o => o.crop).length >= 2)) continue;
       const v = vibe(p), d = aim ? vdist(v, aim) : 0, spread = pv.length ? Math.min(...pv.map(o => vdist(o, v))) : 1;
-      const s = near ? -d * (1 + 2 * focus) + spreadK * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + (p.live ? LIVE_PULL : 0) + Math.random() * 0.15
-        : (T ? 0.6 * vdist(v, T) : 0) + spread + (p.live ? LIVE_PULL : 0) + Math.random() * 0.3;
+      const s = near ? -d * (1 + 2 * focus) + spreadK * Math.min(spread, 0.8) - (p.abstract ? 0.3 * focus : 0) - (p.crop ? 0.12 : 0) + Math.random() * 0.15
+        : (T ? 0.6 * vdist(v, T) : 0) + spread - (p.abstract ? 0.3 : 0) + Math.random() * 0.3;
       scored.push([p, s - (p.crop ? 0 : 0.6 * staleness(p))]);
     }
     if (!scored.length) break;
@@ -288,69 +293,57 @@ function pickGlimpse(r) {
 // photos that come back are measured, given moods from their words and pixels, and join the pool for the next
 // glimpses. Usually towards the strongest leanings (one of the top few, so the words vary), and now and then away
 // from them, so the foils come from somewhere new too.
-const LIVE_PULL = 0.06;   // a slight lean towards the live photos, so the run keeps going somewhere new
 let steering = null;      // the search under way, if any
 const leans = [];         // what was looked for (testing)
-// The pixels' say in what a photo feels like, learned from the hand-tagged photos: a small linear fit from the
-// measures (light, colour, warmth, busyness, uprightness, contrast, highlights, shadows) to each mood and fact.
+// The pixels' say in what a photo feels like: a small linear fit (ridge regression) from the measures (light,
+// colour, warmth, busyness, uprightness, contrast, highlights, shadows, colourfulness) to each mood and fact. It was
+// made once, from the 255 Commons photos the page used to carry with moods and facts tagged by hand, and is kept here
+// as numbers: rows are the measures (after a constant), columns Cm Ch Gl Fl Cl Ge, then zoom, night, motion, alive.
 const PX = f => [1, f.light, f.sat, f.warm, f.busy, f.vert, f.contrast, f.bright, f.dark, Math.min(1, (f.chroma || 0) * 3)];
-let pxModel = null;
-function fitPixels() {
-  const rows = [];
-  for (const p of ALL) {
-    if (p.abstract) continue;
-    const f = feats.get(p.src), m = metaOf(p);
-    if (f && f.contrast !== undefined && m) rows.push([PX(f), tagsOf(p).concat(m)]);
-  }
-  if (rows.length < 80) return null;
-  const k = 10, o = 10, A = Array.from({length: k}, (_, i) => Array.from({length: k}, (_, j) => i === j && i ? 1.5 : 0));
-  const B = Array.from({length: k}, () => new Array(o).fill(0));
-  for (const [x, y] of rows) for (let i = 0; i < k; i++) { for (let j = 0; j < k; j++) A[i][j] += x[i] * x[j]; for (let c = 0; c < o; c++) B[i][c] += x[i] * y[c]; }
-  for (let i = 0; i < k; i++) {   // (solved in place)
-    let piv = i; for (let r = i + 1; r < k; r++) if (Math.abs(A[r][i]) > Math.abs(A[piv][i])) piv = r;
-    [A[i], A[piv]] = [A[piv], A[i]]; [B[i], B[piv]] = [B[piv], B[i]];
-    const d = A[i][i] || 1e-9;
-    for (let j = 0; j < k; j++) A[i][j] /= d; for (let c = 0; c < o; c++) B[i][c] /= d;
-    for (let r = 0; r < k; r++) if (r !== i && A[r][i]) { const f = A[r][i]; for (let j = 0; j < k; j++) A[r][j] -= f * A[i][j]; for (let c = 0; c < o; c++) B[r][c] -= f * B[i][c]; }
-  }
-  return (pxModel = {W: B, n: rows.length});
-}
-const pxGuess = f => { const x = PX(f); return Array.from({length: 10}, (_, c) => clamp(x.reduce((s, v, i) => s + v * pxModel.W[i][c], 0), 0, 1)); };
+const PX_W = [
+  [0.787, 0.1395, 0.327, 0.5487, 0.0623, 0.1052, 1.1967, 0.5494, 0.436, 0.1321],
+  [0.047, -0.0396, -0.1124, -0.1028, -0.0243, 0.1391, 0.0262, -0.3224, -0.0205, -0.1682],
+  [-0.0151, 0.0517, 0.1563, 0.0953, -0.1148, -0.1438, -0.0054, -0.1908, -0.0035, 0.1989],
+  [-0.0527, 0.0458, 0.0422, -0.0739, 0.0557, -0.0194, -0.2111, -0.0778, -0.0912, 0.0498],
+  [-0.2007, 0.119, -0.1063, -0.0277, 0.2442, 0.1902, -0.3238, -0.1751, -0.1146, 0.1923],
+  [-0.0073, -0.0513, -0.0543, -0.2931, 0.3431, 0.4098, -0.4647, -0.0739, -0.2519, 0.0959],
+  [-0.0408, 0.0687, 0.2009, 0.0232, -0.2616, 0.0511, 0.047, 0.1145, -0.0028, -0.3029],
+  [0.1517, -0.1471, -0.0015, -0.0393, -0.207, -0.029, -0.0347, -0.0921, -0.1243, 0.0242],
+  [-0.1354, 0.1137, 0.4125, 0.0137, -0.0051, 0.0984, -0.1095, 0.6696, 0.0934, -0.1982],
+  [-0.0676, 0.0392, 0.0517, 0.0515, 0.0691, -0.0058, -0.2036, 0.0564, 0.0552, 0.1631]];
+const pxGuess = f => { const x = PX(f); return Array.from({length: 10}, (_, c) => clamp(x.reduce((s, v, i) => s + v * PX_W[i][c], 0), 0, 1)); };
 // a live photo's moods and facts: its words where it has them (surer the more of them there are), its pixels for
 // the rest
 function liveTags(c, f) {
-  const px = pxModel || fitPixels() ? pxGuess(f) : null, w = c.word;
+  const px = f && f.contrast !== undefined ? pxGuess(f) : null, w = c.word;
   const mix = (word, conf, guess, dflt) => { const base = guess === null ? dflt : guess; return clamp(word === null ? base : conf * word + (1 - conf) * base, 0, 1); };
   const tags = MOODS.map((_, i) => Math.round(100 * mix(w.moods ? w.moods[i] : null, w.moodConf, px ? px[i] : null, 0.3)) / 100);
   const meta = [0, 1, 2, 3].map(i => Math.round(100 * mix(w.meta[i], w.metaConf[i], px ? px[6 + i] : null, 0.5)) / 100);
   const key = meta[3] > 0.6 ? 'life' : w.made ? 'thing' : meta[1] > 0.6 || tags[2] > 0.7 ? 'light' : w.sky ? 'sky' : 'land';
   return {tags, meta, key};
 }
+// (the photo, once measured and kept; nothing if it was already here or isn't one to show)
 function addLive(c) {
-  if (liveBy.has(c.src) || knownTitles.has(c.title)) return Promise.resolve();
+  if (liveBy.has(c.src) || knownTitles.has(c.title)) return Promise.resolve(null);
   return loadUrl(c.thumb).then(im => {
-    if (!im || liveBy.has(c.src)) return;
+    if (!im || liveBy.has(c.src)) return null;
     const f = measure(im);
-    if (!f || f.contrast < 0.05 || f.busy < 0.03) return;   // too flat to be a photograph of a scene
+    if (!f || f.contrast < 0.05 || f.busy < 0.03) return null;   // too flat to be a photograph of a scene
     small.set(c.src, im); feats.set(c.src, f);
     const t = liveTags(c, f);
-    const p = {key: t.key, name: c.name, src: c.src, page: c.page, by: c.by, license: c.license, tags: t.tags, meta: t.meta, live: c.pageid, words: c.word.hits};
-    LIVE.push(p); liveBy.set(p.src, p);
+    const p = {key: t.key, name: c.name, src: c.src, page: c.page, by: c.by, license: c.license, tags: t.tags, meta: t.meta, live: c.pageid, words: c.word.hits,
+      wordMoods: c.word.moods, wordConf: c.word.moodConf};
+    LIVE.push(p); liveBy.set(p.src, p); knownTitles.add(c.title);
+    return p;
   });
 }
-// where the eyes lean, against the hand-tagged photos as a whole (how far out, in spreads), for the moods and the
-// four facts
-let vStats = null;
-function vibeStats() {
-  if (vStats) return vStats;
-  const vs = ALL.filter(p => !p.abstract && feats.has(p.src)).map(vibe);
-  if (vs.length < 40) return null;
-  const m = vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0) / vs.length);
-  const s = m.map((mi, i) => Math.sqrt(vs.reduce((a, v) => a + (v[i] - mi) ** 2, 0) / vs.length) || 1);
-  return (vStats = {m, s});
-}
+// Where the eyes lean is measured in spreads from the middle of all photos: the mean and spread of each part of the
+// vibe, over the 255 hand-tagged photos the page used to carry (kept as numbers, like the pixel fit above).
+const VSTATS = {
+  m: [0.5576, 0.2765, 0.3824, 0.358, 0.36, 0.4627, 0.4094, 0.33, 0.6571, 0.8183, 0.0587, 0.0499, 0.4976, 0.2845, 0.1843, 0.338],
+  s: [0.235, 0.2582, 0.2765, 0.2406, 0.2796, 0.2918, 0.1461, 0.1909, 0.3688, 0.2146, 0.1906, 0.1335, 0.342, 0.3107, 0.2727, 0.3961]};
 function steerWords(away) {
-  const L = window.LivePhotos.LEANS, T = heading(), S = vibeStats();
+  const L = window.LivePhotos.LEANS, T = heading(), S = VSTATS;
   let lean;
   if (!T || !S) lean = shuffle(Object.keys(L))[0];
   else {
@@ -785,33 +778,33 @@ function readProfile() {
   }
   // a leaning: what the eyes favoured against the whole set (the path the run took), and against what they were
   // actually offered (so a run that drifted somewhere by chance, with eyes that didn't care, stays mild)
-  const leanOf = (val, K) => {
-    let num = 0, den = 0, sh = 0, sd = 0, base = 0, bn = 0;
+  const leanOf = (val, K, base) => {
+    let num = 0, den = 0, sh = 0, sd = 0;
     for (const {it, a, w} of A) { const x = val(it); if (x === null || x === undefined) continue; num += a * w * x; den += a * w; sh += 0.25 * w * x; sd += 0.25 * w; }
-    for (const q of ALL) { const x = val(q); if (x !== null && x !== undefined) { base += x; bn++; } }
-    if (den < 0.01 || !bn) return 0.5;
+    if (den < 0.01) return 0.5;
     const m = num / den;
-    return clamp(0.5 + K * (0.6 * (m - base / bn) + 0.8 * (m - sh / sd)), 0, 1);
+    return clamp(0.5 + K * (0.6 * (m - base) + 0.8 * (m - sh / sd)), 0, 1);
   };
-  const lean = (k, K) => leanOf(it => { const f = feats.get(it.src); return f ? f[k] : null; }, K);
+  const lean = (k, K) => leanOf(it => { const f = feats.get(it.src); return f ? f[k] : null; }, K, BASE[k]);
   const p = {L: lean('light', 2.4), Sa: lean('sat', 2), Wm: lean('warm', 1.8), Bu: lean('busy', 2.4), Ve: lean('vert', 2.8)};
   const total = A.reduce((s, x) => s + x.a * x.w, 0) || 1;
   for (const k of ['Al', 'Pl', 'Mk', 'Ab']) {
-    const share = A.filter(x => KIND[x.it.key] === k).reduce((s, x) => s + x.a * x.w, 0) / total, expect = ALL.filter(q => KIND[q.key] === k).length / ALL.length;
-    p[k] = A.length ? clamp(0.5 + (share - expect) * 2, 0, 1) : 0.5;
+    const share = A.filter(x => KIND[x.it.key] === k).reduce((s, x) => s + x.a * x.w, 0) / total;
+    p[k] = A.length ? clamp(0.5 + (share - KIND_SHARE[k]) * 2, 0, 1) : 0.5;
   }
+  // (plain pictures only come up when Commons is short of photos: with none offered, no leaning either way)
+  if (!A.some(x => x.it.abstract)) p.Ab = 0.5;
   // the moods: calm, charged, glowing, flowing, clustered, geometric
-  MOODS.forEach((m, i) => { p[m] = leanOf(it => tagsOf(it)[i], 1.8); });
+  MOODS.forEach((m, i) => { p[m] = leanOf(it => tagsOf(it)[i], 1.8, BASE[m]); });
   // its colours: the main colours of the pictures the eyes stayed with, gathered round the wheel, the strongest few
   // kept as they are (not averaged into a colour nobody looked at). Colours every picture has (blue sky, brown
   // ground) count for less than the ones that made these pictures different.
-  const bins = Array.from({length: 24}, () => [0, 0, 0, 0]), common = new Array(24).fill(0);
+  const bins = Array.from({length: 24}, () => [0, 0, 0, 0]);
   const binOf = rgb => Math.floor(rgbHsl(rgb).h / 15) % 24;
   for (const {it, a, w} of A) { const f = feats.get(it.src); if (!f || !f.cols) continue;
     for (const c of f.cols) { const b = bins[binOf(c.rgb)], ww = a * w * c.w; b[0] += ww; b[1] += c.rgb[0] * ww; b[2] += c.rgb[1] * ww; b[3] += c.rgb[2] * ww; } }
-  for (const q of ALL) { const f = feats.get(q.src); if (f && f.cols) for (const c of f.cols) common[binOf(c.rgb)] += c.w; }
-  const sa = bins.reduce((s, b) => s + b[0], 0) || 1, sc = common.reduce((s, x) => s + x, 0) || 1;
-  const own = bins.map((b, i) => { const x = b[0] / sa; return x / Math.sqrt(common[i] / sc + 0.03); });
+  const sa = bins.reduce((s, b) => s + b[0], 0) || 1;
+  const own = bins.map((b, i) => { const x = b[0] / sa; return x / Math.sqrt(COMMON[i] + 0.03); });
   const peaks = own.map((x, i) => ({i, w: x + 0.5 * (own[(i + 23) % 24] + own[(i + 1) % 24])})).sort((x, y) => y.w - x.w), pal = [];
   for (const pk of peaks) {
     if (pal.length >= 4 || pk.w <= 0 || (pal.length && pk.w < pal[0].w * 0.15)) break;
@@ -829,9 +822,17 @@ function readProfile() {
   p.Fx = used.length ? FIX_K(habitSoFar(fixation)) : 0.5;
   p.Rt = used.length ? clamp(habitSoFar(returning) / 0.6, 0, 1) : 0.5;
   // (links v=4) drawn to close-ups or to vast views, to night or day, to things moving or still, to living things
-  ['Zm', 'Nt', 'Mo', 'Lv'].forEach((k, i) => { p[k] = leanOf(it => { const m = metaOf(it); return m ? m[i] : null; }, 1.8); });
+  ['Zm', 'Nt', 'Mo', 'Lv'].forEach((k, i) => { p[k] = leanOf(it => { const m = metaOf(it); return m ? m[i] : null; }, 1.8, BASE[k]); });
   return p;
 }
+// What "the whole set" is, for the reading: the average of each measure, mood and fact, how often each kind of
+// thing came up, and how much of each colour (in 24 slices of the wheel) there was, over the photos and plain
+// pictures the page used to carry. Kept as numbers, so results are read the same way they always were.
+const BASE = {light: 0.4168, sat: 0.3449, warm: 0.6421, busy: 0.8006, vert: 0.448, Cm: 0.5514, Ch: 0.2825, Gl: 0.3591, Fl: 0.3437, Cl: 0.3385,
+  Ge: 0.4566, Zm: 0.5, Nt: 0.2833, Mo: 0.1808, Lv: 0.3364};
+const KIND_SHARE = {Al: 0.2832, Pl: 0.3951, Mk: 0.2343, Ab: 0.0874};
+const COMMON = [0.0578, 0.1926, 0.1687, 0.06, 0.0746, 0.0446, 0.011, 0, 0.0061, 0.0033, 0.0019, 0.0033, 0.0096, 0.1289, 0.1448, 0.0089, 0.0032,
+  0.0018, 0.0026, 0.0065, 0.0041, 0.007, 0.0117, 0.0469];
 
 // ---------- a result as a link ----------
 // Everything a result is made from fits in the address: the reading (each leaning as a whole percent), its colours,
@@ -873,7 +874,7 @@ function resultLink() {
     'p=' + PK.map(k => k + Math.round(p[k] * 100)).join('.'),
     'c=' + p.palette.map(c => [c.h, Math.round(c.s * 100), Math.round(c.l * 100), Math.round(c.w * 100)].join('.')).join('~'),
     // (a live photo by its Commons page number, after a _)
-    'ph=' + shownPhotos().map(q => q.live ? '_' + q.live.toString(36) : ALL.indexOf(q).toString(36)).join('.')];
+    'ph=' + shownPhotos().filter(q => q.live).map(q => '_' + q.live.toString(36)).join('.')];
   return location.origin + location.pathname + '#' + parts.join('&');
 }
 function readLink(hash) {
@@ -886,12 +887,10 @@ function readLink(hash) {
   p.palette = (q.c || '').split('~').filter(Boolean).slice(0, 4).map(s => { const [h, sa, l, w] = s.split('.').map(Number); return {h: ((h % 360) + 360) % 360, s: clamp(sa / 100, 0, 1), l: clamp(l / 100, 0, 1), w: clamp(w / 100, 0, 1)}; })
     .filter(c => [c.h, c.s, c.l, c.w].every(isFinite));
   p.hue = p.palette.length ? p.palette[0].h : null;
-  // (live photos only by number for now: their names and credits are asked of Commons once the result is open)
-  const photos = (q.ph || '').split('.').filter(Boolean).map(s => {
-    if (s[0] !== '_') return ALL[parseInt(s, 36)];
-    const id = parseInt(s.slice(1), 36);
-    return id > 0 ? {live: id, name: 'Wikimedia Commons photo ' + id, page: 'https://commons.wikimedia.org/?curid=' + id, by: '', license: ''} : null;
-  }).filter(x => x && !x.abstract);
+  // (photos only by number for now: their names and credits are asked of Commons once the result is open. A number
+  // after a _ is a Commons page; one without is a place in the page's old list of photos, in links made before)
+  const ids = [...new Set((q.ph || '').split('.').filter(Boolean).map(s => s[0] === '_' ? parseInt(s.slice(1), 36) : OLD_PHOTOS[parseInt(s, 36)]))];
+  const photos = ids.filter(id => id > 0).map(id => ({live: id, name: 'Wikimedia Commons photo ' + id, page: 'https://commons.wikimedia.org/?curid=' + id, by: '', license: ''}));
   return {p, seed: parseInt(q.seed || '0', 36) >>> 0, photos, ver};
 }
 // opened from a link: straight to that result, no camera, no rounds
@@ -1538,7 +1537,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-makePlan();
+makePlan(!/[#&]v=\d/.test(location.hash));
 // the creature's handwriting is only used on the canvas, so ask for it now rather than when the first word is drawn
 if (document.fonts) for (const f of STYLE === 'minimal' || ENGINE !== window.CreatureArt ? ['300 24px Manrope'] : ['400 24px Gaegu', '700 24px Gaegu']) document.fonts.load(f).catch(() => {});
 resize();
@@ -1551,14 +1550,14 @@ setInterval(() => {
   if (mode === 'gaze' && phase !== 'reveal') { readEyes(now); watchPlace(now); tickCalib(now, dt); }
 }, 20);
 // testing only: the state of things, and the reading a given set of glimpses would give
-window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats, LIVE, leans, pxModel, LOOK, melt});
+window.drawnDebug = () => ({phase, round, glimpses, profile, plan, show, ptr, calib, check, tries, art, W, H, feats, LIVE, leans, openingJob, OLD_PHOTOS, LOOK, melt});
 // testing only: a pretend viewer. appeal(item, {tags, f}) says how much a picture draws them; their eyes share each
 // glimpse out by that (sharper with focus), and the run is picked and read exactly as a real one would be.
 // back: how often the pretend eyes come back to a picture; keep: remember what it showed, as a real run does
 // live: look for live photos between glimpses, as a real run does (waiting for each search, as a real run nearly does)
-window.drawnSim = async (appeal, focus = 4, back = 0, keep = false, live = false) => {
-  const t0 = performance.now();
-  while (feats.size - ALL.filter(p => p.abstract).length < PHOTO_N && performance.now() - t0 < 30000) await new Promise(ok => setTimeout(ok, 200));
+window.drawnSim = async (appeal, focus = 4, back = 0, keep = false, live = true) => {
+  if (!openingJob) findOpening();
+  await openingJob.done;
   const keepPlan = plan, keepG = glimpses, keepShown = new Set(shown), keepCrops = new Map(cropsMade);
   plan = []; glimpses = []; shown.clear(); cropsMade.clear();
   for (let r = 0; r < GLIMPSES; r++) {
@@ -1585,14 +1584,14 @@ window.drawnSimReveal = async (appeal, focus = 4, back = 0) => {
   startReveal();
   return resultLink();
 };
-// testing only: one photo (by its place in ALL, or a live one's src) with the light resting at (fx, fy) of it for
+// testing only: one photo (by its place in LIVE, or its src) with the light resting at (fx, fy) of it for
 // a second and a half, beside the photo without it, on a canvas of its own laid over the page (null clears it)
 // (drag: [dx, dy] in pixels shows the liquid warp too, as if the eyes had been moving that way; melt: its strength)
 window.drawnLook = (which, fx = 0.5, fy = 0.5, wide = 900, cross, drag, meltK = 1) => {
   const old = document.getElementById('_look'); if (old) old.remove();
   if (which === null) return null;
   if (cross !== undefined) { CROSS = cross; LOOK.clear(); }
-  const p = typeof which === 'number' ? ALL[which] : findPhoto(which), A = p && lookMap(p), im = p && (ready.get(p.src) || small.get(p.src));
+  const p = typeof which === 'number' ? LIVE[which] : findPhoto(which), A = p && lookMap(p), im = p && (ready.get(p.src) || small.get(p.src));
   if (!A || !im) return 'not loaded';
   const c = document.createElement('canvas'), w = wide / 2 - 4, h = w * 9 / 16;
   c.id = '_look'; c.width = wide; c.height = h; c.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;background:#111';

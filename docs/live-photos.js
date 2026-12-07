@@ -1,8 +1,9 @@
 // Live photos: an endless supply from Wikimedia Commons, looked for while the rounds go on. After each glimpse the
 // page turns the way the eyes are leaning into a few words (fog, mist, reflection; or lightning, surf, eruption) and
 // asks Commons for a handful of photos that match, at random, from its Featured and Quality pictures (about half a
-// million, all checked by people there for quality and licence). They join the hand-picked photos, and the rounds
-// choose among all of them, so each run follows its own way through far more photos than the page could carry.
+// million, all checked by people there for quality and licence). They are the only photos the page shows: the
+// opening four are found the same way, by the words for four kinds of feeling, so each run follows its own way
+// through far more photos than the page could carry.
 // Nothing about the eyes is sent: only the words, as anyone searching Commons would.
 // Live photos have no hand tags, so what they feel like is worked out in creature-page.js from their words (title
 // and categories, read here) and their pixels.
